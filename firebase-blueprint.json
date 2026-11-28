@@ -1,0 +1,309 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Root user record for an authenticated ApplyPilot AI user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 150 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "onboardingCompleted": { "type": "boolean" },
+        "onboardingStep": { "type": "number" },
+        "themePreference": { "type": "string", "enum": ["light", "dark", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Personal and professional details collected during onboarding and editable in My Profile. Never stores Aadhaar, PAN, or bank info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "email": { "type": "string", "maxLength": 254 },
+        "mobile": { "type": "string", "maxLength": 30 },
+        "currentCity": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 100 },
+        "currentCompany": { "type": "string", "maxLength": 150 },
+        "currentDesignation": { "type": "string", "maxLength": 150 },
+        "totalExperienceYears": { "type": "number" },
+        "currentCtcLpa": { "type": "number" },
+        "expectedCtcLpa": { "type": "number" },
+        "noticePeriodDays": { "type": "number" },
+        "lastWorkingDate": { "type": "string", "maxLength": 32 },
+        "earliestJoiningDate": { "type": "string", "maxLength": 32 },
+        "preferredEmploymentTypes": { "type": "array" },
+        "willingToRelocate": { "type": "boolean" },
+        "workAuthorization": { "type": "string", "maxLength": 120 },
+        "preferredWorkMode": { "type": "string", "enum": ["Remote", "Hybrid", "Office", "Flexible"] },
+        "linkedinUrl": { "type": "string", "maxLength": 500 },
+        "githubUrl": { "type": "string", "maxLength": 500 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "summary": { "type": "string", "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "createdAt", "updatedAt"]
+    },
+    "JobPreferences": {
+      "title": "JobPreferences",
+      "description": "User-specific job discovery and matching rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetJobTitles": { "type": "array" },
+        "primaryRole": { "type": "string", "maxLength": 150 },
+        "secondaryRoles": { "type": "array" },
+        "requiredSkills": { "type": "array" },
+        "optionalSkills": { "type": "array" },
+        "minExperienceYears": { "type": "number" },
+        "maxExperienceYears": { "type": "number" },
+        "minSalaryLpa": { "type": "number" },
+        "maxSalaryLpa": { "type": "number" },
+        "preferredLocations": { "type": "array" },
+        "workModes": { "type": "array" },
+        "companyType": { "type": "string", "enum": ["Product-based", "Service-based", "Both"] },
+        "preferredIndustries": { "type": "array" },
+        "companyExclusions": { "type": "array" },
+        "employmentTypes": { "type": "array" },
+        "willingToRelocate": { "type": "boolean" },
+        "maxDailyApplications": { "type": "number" },
+        "minMatchScore": { "type": "number" },
+        "resumeTailoringMode": { "type": "string", "enum": ["conservative", "balanced", "keyword_focused"] },
+        "autoPrepareCoverLetter": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "primaryRole", "minMatchScore", "maxDailyApplications", "createdAt", "updatedAt"]
+    },
+    "ResumeRecord": {
+      "title": "ResumeRecord",
+      "description": "Master or tailored resume version with verified structured JSON extracted by Gemini.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileType": { "type": "string", "maxLength": 100 },
+        "fileSizeBytes": { "type": "number" },
+        "versionNumber": { "type": "number" },
+        "label": { "type": "string", "maxLength": 200 },
+        "isMaster": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "targetJobId": { "type": "string", "maxLength": 128 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "rawText": { "type": "string", "maxLength": 45000 },
+        "tailoredMarkdown": { "type": "string", "maxLength": 45000 },
+        "extractedData": { "type": "object" },
+        "userVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fileName", "versionNumber", "isMaster", "isActive", "userVerified", "createdAt", "updatedAt"]
+    },
+    "QuestionBankItem": {
+      "title": "QuestionBankItem",
+      "description": "Approved or AI-suggested answer for frequently asked job application questions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "maxLength": 500 },
+        "answer": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "contextTag": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["approved", "suggested", "needs_user_input"] },
+        "aiGenerated": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "usageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "question", "category", "status", "aiGenerated", "createdAt", "updatedAt"]
+    },
+    "SavedJob": {
+      "title": "SavedJob",
+      "description": "Discovered or manually imported job opportunity with AI match evaluation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 150 },
+        "workMode": { "type": "string", "maxLength": 40 },
+        "employmentType": { "type": "string", "maxLength": 60 },
+        "salaryRange": { "type": "string", "maxLength": 120 },
+        "experienceRange": { "type": "string", "maxLength": 80 },
+        "sourceId": { "type": "string", "maxLength": 80 },
+        "sourceName": { "type": "string", "maxLength": 100 },
+        "sourceCapability": { "type": "string", "enum": ["official_api", "authorized_partner", "permitted_public_feed", "manual_handoff", "disabled"] },
+        "sourceJobId": { "type": "string", "maxLength": 200 },
+        "canonicalUrl": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 25000 },
+        "descriptionHash": { "type": "string", "maxLength": 128 },
+        "postedAt": { "type": "string", "maxLength": 64 },
+        "isExpired": { "type": "boolean" },
+        "matchScore": { "type": "number" },
+        "matchReport": { "type": "object" },
+        "status": { "type": "string", "enum": ["new", "matched", "below_threshold", "preparing", "applied", "skipped", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "title", "company", "sourceId", "sourceCapability", "canonicalUrl", "status", "createdAt", "updatedAt"]
+    },
+    "ApplicationRecord": {
+      "title": "ApplicationRecord",
+      "description": "Prepared, manual-handoff, or authorized-submitted job application.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 150 },
+        "sourceId": { "type": "string", "maxLength": 80 },
+        "sourceName": { "type": "string", "maxLength": 100 },
+        "sourceCapability": { "type": "string", "enum": ["official_api", "authorized_partner", "permitted_public_feed", "manual_handoff", "disabled"] },
+        "jobUrl": { "type": "string", "maxLength": 1000 },
+        "idempotencyKey": { "type": "string", "maxLength": 180 },
+        "matchScore": { "type": "number" },
+        "resumeId": { "type": "string", "maxLength": 128 },
+        "resumeVersionLabel": { "type": "string", "maxLength": 200 },
+        "tailoredResumeMarkdown": { "type": "string", "maxLength": 45000 },
+        "coverLetter": { "type": "string", "maxLength": 15000 },
+        "generatedAnswers": { "type": "array" },
+        "missingFields": { "type": "array" },
+        "checklist": { "type": "array" },
+        "status": {
+          "type": "string",
+          "enum": ["new", "matched", "preparing", "ready_for_review", "needs_user_input", "submitted", "submission_failed", "skipped", "rejected", "interview_scheduled", "offer_received", "archived"]
+        },
+        "submissionMode": { "type": "string", "enum": ["authorized_auto", "manual_handoff"] },
+        "confirmationId": { "type": "string", "maxLength": 200 },
+        "submissionError": { "type": "string", "maxLength": 1000 },
+        "interviewDate": { "type": "string", "maxLength": 64 },
+        "interviewRound": { "type": "string", "maxLength": 120 },
+        "interviewNotes": { "type": "string", "maxLength": 5000 },
+        "offerDetails": { "type": "string", "maxLength": 3000 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "jobId", "jobTitle", "company", "sourceId", "jobUrl", "idempotencyKey", "status", "submissionMode", "createdAt", "updatedAt"]
+    },
+    "WorkerSettings": {
+      "title": "WorkerSettings",
+      "description": "Per-user automation control, STOP APPLYING kill switch, scheduling preferences, and cost controls.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "autoApplyEnabled": { "type": "boolean" },
+        "allowAuthorizedAutoSubmit": { "type": "boolean" },
+        "automationState": {
+          "type": "string",
+          "enum": ["stopped", "searching", "analyzing", "preparing", "submitting", "waiting_review", "paused", "error"]
+        },
+        "stopRequestedAt": { "type": "string", "maxLength": 64 },
+        "cancellationToken": { "type": "string", "maxLength": 128 },
+        "intervalMinutes": { "type": "number" },
+        "lastRunAt": { "type": "string", "maxLength": 64 },
+        "nextScheduledRunAt": { "type": "string", "maxLength": 64 },
+        "dailyAppliedCount": { "type": "number" },
+        "dailyAppliedDate": { "type": "string", "maxLength": 20 },
+        "enabledConnectors": { "type": "array" },
+        "monthlyBudgetUsd": { "type": "number" },
+        "estimatedMonthSpendUsd": { "type": "number" },
+        "estimatedApiCalls": { "type": "number" },
+        "notificationPrefs": { "type": "object" },
+        "lastError": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "autoApplyEnabled", "automationState", "intervalMinutes", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Deduplicated in-app notification for job discovery, applications, interviews, or STOP events.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventKey": { "type": "string", "maxLength": 200 },
+        "type": {
+          "type": "string",
+          "enum": ["new_match", "app_prepared", "app_submitted", "needs_action", "submission_failed", "interview", "automation_stopped", "integration_error"]
+        },
+        "title": { "type": "string", "maxLength": 180 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "read": { "type": "boolean" },
+        "actionScreen": { "type": "string", "maxLength": 60 },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "eventKey", "type", "title", "message", "read", "createdAt"]
+    },
+    "WorkerLog": {
+      "title": "WorkerLog",
+      "description": "Structured execution audit log for background or on-demand worker runs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trigger": { "type": "string", "enum": ["manual_run_now", "cloud_scheduler", "stop_signal"] },
+        "status": { "type": "string", "enum": ["running", "completed", "stopped", "failed"] },
+        "jobsDiscovered": { "type": "number" },
+        "jobsMatched": { "type": "number" },
+        "appsPrepared": { "type": "number" },
+        "appsSubmitted": { "type": "number" },
+        "appsSkipped": { "type": "number" },
+        "stopTriggered": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "trigger", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Root user document isolated strictly to the owning authenticated user."
+    },
+    "/users/{uid}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User personal and professional profile."
+    },
+    "/users/{uid}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/JobPreferences" },
+      "description": "User job search preferences and matching thresholds."
+    },
+    "/users/{uid}/resumes/{resumeId}": {
+      "schema": { "$ref": "#/entities/ResumeRecord" },
+      "description": "User uploaded resumes and tailored resume versions."
+    },
+    "/users/{uid}/questionBank/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionBankItem" },
+      "description": "User application question bank and approved answers."
+    },
+    "/users/{uid}/savedJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/SavedJob" },
+      "description": "Discovered and manually imported jobs with AI match scores."
+    },
+    "/users/{uid}/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ApplicationRecord" },
+      "description": "Prepared, manual-handoff, and authorized-submitted applications."
+    },
+    "/users/{uid}/workerSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/WorkerSettings" },
+      "description": "Automation settings, STOP APPLYING kill switch, and cost tracking."
+    },
+    "/users/{uid}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Deduplicated in-app notifications."
+    },
+    "/users/{uid}/workerLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WorkerLog" },
+      "description": "Structured execution logs for worker runs."
+    }
+  }
+}

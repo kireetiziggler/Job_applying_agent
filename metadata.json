@@ -1,0 +1,8 @@
+{
+  "name": "ApplyPilot AI",
+  "description": "AI-powered job discovery, resume tailoring, compliant application preparation, and cloud-controlled career automation platform for India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

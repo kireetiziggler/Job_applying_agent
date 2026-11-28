@@ -1,0 +1,33 @@
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: applypilot-background-worker
+  annotations:
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          serviceAccountName: applypilot-worker-sa@YOUR_PROJECT_ID.iam.gserviceaccount.com
+          maxRetries: 1
+          timeoutSeconds: 900
+          containers:
+            - image: asia-south1-docker.pkg.dev/YOUR_PROJECT_ID/applypilot/worker:latest
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+              env:
+                - name: NODE_ENV
+                  value: "production"
+                - name: GOOGLE_CLOUD_PROJECT
+                  value: "YOUR_PROJECT_ID"
+                - name: CLOUD_SCHEDULER_CONFIGURED
+                  value: "true"
+                - name: GEMINI_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: applypilot-gemini-api-key
+                      key: latest

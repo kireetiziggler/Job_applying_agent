@@ -1,0 +1,393 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import {
+  evaluateSubmissionEligibility,
+  isDuplicateJobMatch,
+} from '../services/applicationPolicy.ts';
+import {
+  computeIdempotencyKey,
+  validateExternalJobUrl,
+} from '../backend/urlGuard.ts';
+import { stopRegistry } from '../backend/stopRegistry.ts';
+import {
+  detectConnectorFromUrl,
+  getConnectorById,
+} from '../integrations/jobConnectors.ts';
+
+describe('ApplyPilot AI — Compliance, STOP APPLYING & Idempotency Tests', () => {
+  it('TEST 8: Restricted sources (LinkedIn, Indeed, Naukri) are strictly blocked from automated submission and route to manual_handoff', () => {
+    const linkedin = detectConnectorFromUrl('https://www.linkedin.com/jobs/view/1234567890');
+    const indeed = detectConnectorFromUrl('https://in.indeed.com/viewjob?jk=abc123');
+    const naukri = detectConnectorFromUrl('https://www.naukri.com/job-listings-sdet-bengaluru-123');
+
+    expect(linkedin.sourceCapability).toBe('manual_handoff');
+    expect(indeed.sourceCapability).toBe('manual_handoff');
+    expect(naukri.sourceCapability).toBe('manual_handoff');
+
+    const decision = evaluateSubmissionEligibility({
+      sourceId: linkedin.sourceId,
+      sourceCapability: linkedin.sourceCapability,
+      connectorSupportsAutoSubmit: false,
+      userAutoApplyEnabled: true,
+      userAllowAuthorizedAutoSubmit: true,
+      stopSignalActive: false,
+      matchScore: 95,
+      minMatchScore: 75,
+      missingFields: [],
+      generatedAnswers: [{ question: 'Notice period?', answer: '30 days', status: 'verified' }],
+      dailyAppliedCount: 0,
+      maxDailyApplications: 10,
+      alreadySubmitted: false,
+    });
+
+    expect(decision.canAutoSubmit).toBe(false);
+    expect(decision.submissionMode).toBe('manual_handoff');
+    expect(decision.resultingStatus).toBe('ready_for_review');
+  });
+
+  it('TEST 9 & TEST 13: Authorized Sandbox ATS completes submission and prevents duplicate submissions on retry via idempotency keys', async () => {
+    const connector = getConnectorById('applypilot_sandbox_ats');
+    expect(connector?.definition.supportsAuthorizedAutoSubmit).toBe(true);
+
+    const idemKey = computeIdempotencyKey(
+      'user_test_1',
+      'applypilot_sandbox_ats',
+      'https://sandbox-ats.applypilot.local/jobs/veridian-sdet-playwright-java-blr'
+    );
+
+    const first = await connector!.submitAuthorized!({
+      uid: 'user_test_1',
+      jobId: 'sbx-sdet-blr-101',
+      sourceId: 'applypilot_sandbox_ats',
+      sourceJobId: 'sbx-sdet-blr-101',
+      idempotencyKey: idemKey,
+      candidateName: 'Aarav Sharma',
+      candidateEmail: 'aarav@example.com',
+      candidatePhone: '+91 9876543210',
+      tailoredResumeMarkdown: '# Aarav Sharma\nSenior SDET with 5 years experience.',
+      coverLetter: 'Dear Hiring Team...',
+      answers: [{ question: 'Notice period?', answer: '30 days' }],
+    });
+
+    expect(first.success).toBe(true);
+    expect(first.confirmationId).toMatch(/^SBX-CONF-/);
+    expect(first.duplicatePrevented).toBe(false);
+
+    // Retry with identical idempotency key must NOT create a duplicate submission
+    const retry = await connector!.submitAuthorized!({
+      uid: 'user_test_1',
+      jobId: 'sbx-sdet-blr-101',
+      sourceId: 'applypilot_sandbox_ats',
+      sourceJobId: 'sbx-sdet-blr-101',
+      idempotencyKey: idemKey,
+      candidateName: 'Aarav Sharma',
+      candidateEmail: 'aarav@example.com',
+      candidatePhone: '+91 9876543210',
+      tailoredResumeMarkdown: '# Aarav Sharma\nSenior SDET with 5 years experience.',
+      coverLetter: 'Dear Hiring Team...',
+      answers: [{ question: 'Notice period?', answer: '30 days' }],
+    });
+
+    expect(retry.success).toBe(true);
+    expect(retry.duplicatePrevented).toBe(true);
+    expect(retry.confirmationId).toBe(first.confirmationId);
+  });
+
+  it('TEST 12: Clicking STOP APPLYING immediately prevents all subsequent automated submissions for that user', () => {
+    const uid = 'user_stop_test';
+    stopRegistry.clearStop(uid);
+    expect(stopRegistry.isStopped(uid)).toBe(false);
+
+    const stopRec = stopRegistry.triggerStop(uid);
+    expect(stopRec.stopped).toBe(true);
+    expect(stopRegistry.isStopped(uid)).toBe(true);
+
+    const decision = evaluateSubmissionEligibility({
+      sourceId: 'applypilot_sandbox_ats',
+      sourceCapability: 'authorized_partner',
+      connectorSupportsAutoSubmit: true,
+      userAutoApplyEnabled: true,
+      userAllowAuthorizedAutoSubmit: true,
+      stopSignalActive: stopRegistry.isStopped(uid),
+      matchScore: 92,
+      minMatchScore: 75,
+      missingFields: [],
+      generatedAnswers: [{ question: 'Expected CTC?', answer: '24 LPA', status: 'verified' }],
+      dailyAppliedCount: 0,
+      maxDailyApplications: 10,
+      alreadySubmitted: false,
+    });
+
+    expect(decision.canAutoSubmit).toBe(false);
+    expect(decision.blockReasons.some((r) => r.includes('STOP APPLYING'))).toBe(true);
+  });
+
+  it('Blocks automatic submission when any question is marked needs_user_input', () => {
+    const decision = evaluateSubmissionEligibility({
+      sourceId: 'applypilot_sandbox_ats',
+      sourceCapability: 'authorized_partner',
+      connectorSupportsAutoSubmit: true,
+      userAutoApplyEnabled: true,
+      userAllowAuthorizedAutoSubmit: true,
+      stopSignalActive: false,
+      matchScore: 88,
+      minMatchScore: 75,
+      missingFields: [],
+      generatedAnswers: [
+        { question: 'Do you have security clearance?', answer: '', status: 'needs_user_input' },
+      ],
+      dailyAppliedCount: 0,
+      maxDailyApplications: 10,
+      alreadySubmitted: false,
+    });
+
+    expect(decision.canAutoSubmit).toBe(false);
+    expect(decision.resultingStatus).toBe('needs_user_input');
+  });
+
+  it('Prevents duplicate jobs by canonical URL, sourceJobId, or company+title', () => {
+    const existing = [
+      {
+        sourceId: 'greenhouse_public',
+        sourceJobId: 'gh-razorpay-99',
+        canonicalUrl: 'https://boards.greenhouse.io/razorpay/jobs/99',
+        title: 'Senior SDET',
+        company: 'Razorpay',
+      },
+    ];
+
+    expect(
+      isDuplicateJobMatch(
+        {
+          sourceId: 'linkedin',
+          canonicalUrl: 'https://www.linkedin.com/jobs/view/555',
+          title: 'senior sdet',
+          company: 'razorpay',
+        },
+        existing
+      )
+    ).toBe(true);
+  });
+
+  it('Blocks SSRF private/loopback/metadata URLs and javascript: schemes', () => {
+    expect(validateExternalJobUrl('http://169.254.169.254/latest/meta-data').valid).toBe(false);
+    expect(validateExternalJobUrl('http://127.0.0.1:3000/api/health').valid).toBe(false);
+    expect(validateExternalJobUrl('javascript:alert(1)').valid).toBe(false);
+    expect(validateExternalJobUrl('https://www.linkedin.com/jobs/view/123?utm_source=abc').normalizedUrl).toBe(
+      'https://www.linkedin.com/jobs/view/123'
+    );
+  });
+
+  it('TEST 14: Firestore security rules enforce strict multi-user isolation, default-deny, email_verified, and terminal locking', () => {
+    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+
+    // Global default deny
+    expect(rules).toContain('match /{document=**}');
+    expect(rules).toContain('allow read, write: if false;');
+
+    // Verified email + strict owner isolation
+    expect(rules).toContain('request.auth.token.email_verified == true');
+    expect(rules).toContain('request.auth.uid == uid');
+    expect(rules).toContain('allow list: if false;'); // root /users list blocked
+
+    // All 9 subcollections under users/{uid} must exist and enforce resource.data.uid == request.auth.uid on list
+    const subcollections = [
+      'profile',
+      'preferences',
+      'resumes',
+      'questionBank',
+      'savedJobs',
+      'applications',
+      'workerSettings',
+      'notifications',
+      'workerLogs',
+    ];
+    for (const sub of subcollections) {
+      expect(rules).toContain(`match /${sub}/`);
+    }
+
+    // Terminal state lock & idempotency immutability
+    expect(rules).toContain("existing().status != 'archived'");
+    expect(rules).toContain('incoming().idempotencyKey == existing().idempotencyKey');
+  });
+
+  it('Built-in server background scheduler arms users with zero manual secrets, executes due cycles, queues results for reconnect sync, and halts immediately on STOP APPLYING', async () => {
+    const { serverScheduler } = await import('../backend/serverScheduler.ts');
+    serverScheduler.resetForTests();
+
+    const uid = 'user_scheduler_test';
+    const armed = serverScheduler.armUser(
+      uid,
+      {
+        profile: { fullName: 'Test Candidate', email: 'test@example.com' },
+        preferences: { primaryRole: 'SDET', minMatchScore: 75, maxDailyApplications: 10 },
+        activeResumeId: 'master',
+        activeResumeLabel: 'Master Resume',
+        questionBank: [],
+        existingJobs: [],
+        existingApplicationKeys: [],
+        workerSettings: {
+          uid,
+          autoApplyEnabled: true,
+          allowAuthorizedAutoSubmit: false,
+          automationState: 'searching',
+          intervalMinutes: 60,
+          dailyAppliedCount: 0,
+          dailyAppliedDate: '2026-11-28',
+          enabledConnectors: ['applypilot_sandbox_ats'],
+          monthlyBudgetUsd: 15,
+          estimatedMonthSpendUsd: 0,
+          estimatedApiCalls: 0,
+          notificationPrefs: {
+            newMatch: true,
+            appPrepared: true,
+            appSubmitted: true,
+            needsAction: true,
+            submissionFailed: true,
+            interview: true,
+            automationStopped: true,
+            integrationError: true,
+          },
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    expect(armed.armed).toBe(true);
+    expect(armed.nextScheduledRunAt).toBeTruthy();
+
+    // Simulate due unattended server-side run with deterministic mock runner
+    const runSummary = await serverScheduler.executeDueUsers({
+      forceUid: uid,
+      runner: async () => ({
+        status: 'completed',
+        stopTriggered: false,
+        jobsDiscovered: 2,
+        jobsMatched: 1,
+        appsPrepared: 1,
+        appsSubmitted: 0,
+        appsSkipped: 1,
+        geminiCallsUsed: 2,
+        discoveredResults: [],
+        preparedApplications: [],
+        connectorReports: [],
+        summary: 'Discovered 2 jobs, prepared 1 pack.',
+      }),
+    });
+
+    expect(runSummary.usersProcessed).toBe(1);
+    expect(runSummary.runsCompleted).toBe(1);
+
+    const pending = serverScheduler.getPendingResults(uid);
+    expect(pending.length).toBe(1);
+    expect(pending[0].output.summary).toContain('[Scheduled Server Worker]');
+
+    // Acknowledge synced results
+    const acked = serverScheduler.ackPendingResults(uid, [pending[0].runId]);
+    expect(acked).toBe(1);
+    expect(serverScheduler.getPendingResults(uid).length).toBe(0);
+
+    // STOP APPLYING immediately disarms the server scheduler and prevents subsequent runs
+    serverScheduler.stopUser(uid);
+    expect(serverScheduler.getUserStatus(uid).armed).toBe(false);
+    expect(stopRegistry.isStopped(uid)).toBe(true);
+
+    const afterStop = await serverScheduler.executeDueUsers({
+      forceUid: uid,
+      runner: async () => {
+        throw new Error('Should never execute after STOP APPLYING');
+      },
+    });
+    expect(afterStop.usersProcessed).toBe(0);
+    serverScheduler.resetForTests();
+  });
+
+  it('All live discovery connectors (Sandbox ATS, Greenhouse, Lever, Remotive, Jobicy APAC) and manual handoff portals require zero manual secrets', async () => {
+    const { listConnectorsWithRuntimeStatus } = await import('../integrations/jobConnectors.ts');
+    const liveIds = [
+      'applypilot_sandbox_ats',
+      'greenhouse_public',
+      'lever_public',
+      'remotive_public',
+      'jobicy_apac',
+    ];
+    for (const id of liveIds) {
+      expect(getConnectorById(id)?.discover).toBeTypeOf('function');
+    }
+
+    const statuses = listConnectorsWithRuntimeStatus();
+    expect(statuses.length).toBeGreaterThanOrEqual(14);
+    expect(statuses.every((c) => c.requiresCredentials === false && c.credentialsConfigured === true)).toBe(true);
+    expect(detectConnectorFromUrl('https://jobs.lever.co/cred/abc-123').sourceId).toBe('lever_public');
+  });
+
+  it('Computes application success rate, daily submission trends, status distribution, and mode filters accurately', async () => {
+    const { computeApplicationAnalytics } = await import('../src/lib/analyticsMetrics.ts');
+    const nowMs = Date.parse('2026-11-28T10:00:00.000Z');
+    const dayAgo = new Date(nowMs - 86_400_000).toISOString();
+    const today = new Date(nowMs).toISOString();
+
+    const makeApp = (
+      id: string,
+      status: import('../shared/types.ts').ApplicationStatus,
+      submissionMode: 'authorized_auto' | 'manual_handoff',
+      matchScore: number,
+      submittedAt: string
+    ): import('../shared/types.ts').ApplicationRecord => ({
+      id,
+      uid: 'u1',
+      jobId: `job_${id}`,
+      jobTitle: 'Senior SDET',
+      company: 'Acme India',
+      location: 'Bengaluru',
+      sourceId: 'applypilot_sandbox_ats',
+      sourceName: 'Sandbox ATS',
+      sourceCapability: 'authorized_partner',
+      jobUrl: `https://example.com/${id}`,
+      idempotencyKey: `key_${id}`,
+      matchScore,
+      resumeId: 'master',
+      resumeVersionLabel: 'Master',
+      tailoredResumeMarkdown: '# Resume',
+      coverLetter: 'Cover letter',
+      generatedAnswers: [],
+      missingFields: [],
+      checklist: [],
+      status,
+      submissionMode,
+      submittedAt,
+    });
+
+    const sample = [
+      makeApp('1', 'submitted', 'authorized_auto', 90, dayAgo),
+      makeApp('2', 'interview_scheduled', 'authorized_auto', 86, today),
+      makeApp('3', 'submission_failed', 'authorized_auto', 80, today),
+      makeApp('4', 'ready_for_review', 'manual_handoff', 84, today),
+      makeApp('5', 'needs_user_input', 'manual_handoff', 78, dayAgo),
+      makeApp('6', 'rejected', 'manual_handoff', 72, dayAgo),
+    ];
+
+    const summary = computeApplicationAnalytics(sample, { rangeDays: 7, nowMs });
+    expect(summary.totalApplications).toBe(6);
+    expect(summary.submittedCount).toBe(2);
+    expect(summary.pendingCount).toBe(2);
+    expect(summary.failedCount).toBe(1);
+    expect(summary.closedCount).toBe(1);
+    // 2 submitted out of (2 submitted + 1 failed) = 67%
+    expect(summary.submissionSuccessRate).toBe(67);
+    // 1 interview out of 2 submitted = 50%
+    expect(summary.interviewConversionRate).toBe(50);
+    expect(summary.dailySeries.length).toBe(7);
+
+    // Filter to authorized_auto only
+    const autoOnly = computeApplicationAnalytics(sample, {
+      rangeDays: 7,
+      modeFilter: 'authorized_auto',
+      nowMs,
+    });
+    expect(autoOnly.totalApplications).toBe(3);
+    expect(autoOnly.pendingCount).toBe(0);
+    expect(autoOnly.submissionSuccessRate).toBe(67);
+  });
+});

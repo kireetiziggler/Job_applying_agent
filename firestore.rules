@@ -1,0 +1,656 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Core Reusable Security Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedEmail() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasParentUser(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isValidStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidStrList(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 200));
+    }
+
+    function isValidOptStrList(data, key, maxItems) {
+      return !(key in data) || isValidStrList(data[key], maxItems);
+    }
+
+    function isValidMapList(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidOptMapList(data, key, maxItems) {
+      return !(key in data) || isValidMapList(data[key], maxItems);
+    }
+
+    function isValidOptMap(data, key) {
+      return !(key in data) || (data[key] is map);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'onboardingCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL',
+          'onboardingCompleted', 'onboardingStep', 'themePreference',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && isValidStr(data.email, 254)
+        && isValidStr(data.displayName, 150)
+        && isValidOptStr(data, 'photoURL', 1000)
+        && data.onboardingCompleted is bool
+        && isValidOptNum(data, 'onboardingStep', 0, 10)
+        && (!('themePreference' in data) || data.themePreference in ['light', 'dark', 'system'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'mobile', 'currentCity', 'state', 'country',
+          'currentCompany', 'currentDesignation', 'totalExperienceYears',
+          'currentCtcLpa', 'expectedCtcLpa', 'noticePeriodDays',
+          'lastWorkingDate', 'earliestJoiningDate', 'preferredEmploymentTypes',
+          'willingToRelocate', 'workAuthorization', 'preferredWorkMode',
+          'linkedinUrl', 'githubUrl', 'portfolioUrl', 'summary',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.fullName, 150)
+        && isValidStr(data.email, 254)
+        && isValidOptStr(data, 'mobile', 30)
+        && isValidOptStr(data, 'currentCity', 100)
+        && isValidOptStr(data, 'state', 100)
+        && isValidOptStr(data, 'country', 100)
+        && isValidOptStr(data, 'currentCompany', 150)
+        && isValidOptStr(data, 'currentDesignation', 150)
+        && isValidOptNum(data, 'totalExperienceYears', 0, 60)
+        && isValidOptNum(data, 'currentCtcLpa', 0, 500)
+        && isValidOptNum(data, 'expectedCtcLpa', 0, 500)
+        && isValidOptNum(data, 'noticePeriodDays', 0, 365)
+        && isValidOptStr(data, 'lastWorkingDate', 32)
+        && isValidOptStr(data, 'earliestJoiningDate', 32)
+        && isValidOptStrList(data, 'preferredEmploymentTypes', 10)
+        && isValidOptBool(data, 'willingToRelocate')
+        && isValidOptStr(data, 'workAuthorization', 120)
+        && (!('preferredWorkMode' in data) || data.preferredWorkMode in ['Remote', 'Hybrid', 'Office', 'Flexible'])
+        && isValidOptStr(data, 'linkedinUrl', 500)
+        && isValidOptStr(data, 'githubUrl', 500)
+        && isValidOptStr(data, 'portfolioUrl', 500)
+        && isValidOptStr(data, 'summary', 3000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJobPreferences(data, uid) {
+      return data.keys().hasAll(['uid', 'primaryRole', 'minMatchScore', 'maxDailyApplications', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'targetJobTitles', 'primaryRole', 'secondaryRoles',
+          'requiredSkills', 'optionalSkills', 'minExperienceYears', 'maxExperienceYears',
+          'minSalaryLpa', 'maxSalaryLpa', 'preferredLocations', 'workModes',
+          'companyType', 'preferredIndustries', 'companyExclusions',
+          'employmentTypes', 'willingToRelocate', 'maxDailyApplications',
+          'minMatchScore', 'resumeTailoringMode', 'autoPrepareCoverLetter',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidOptStrList(data, 'targetJobTitles', 25)
+        && isValidStr(data.primaryRole, 150)
+        && isValidOptStrList(data, 'secondaryRoles', 20)
+        && isValidOptStrList(data, 'requiredSkills', 50)
+        && isValidOptStrList(data, 'optionalSkills', 50)
+        && isValidOptNum(data, 'minExperienceYears', 0, 60)
+        && isValidOptNum(data, 'maxExperienceYears', 0, 60)
+        && isValidOptNum(data, 'minSalaryLpa', 0, 500)
+        && isValidOptNum(data, 'maxSalaryLpa', 0, 500)
+        && isValidOptStrList(data, 'preferredLocations', 25)
+        && isValidOptStrList(data, 'workModes', 10)
+        && (!('companyType' in data) || data.companyType in ['Product-based', 'Service-based', 'Both'])
+        && isValidOptStrList(data, 'preferredIndustries', 25)
+        && isValidOptStrList(data, 'companyExclusions', 50)
+        && isValidOptStrList(data, 'employmentTypes', 10)
+        && isValidOptBool(data, 'willingToRelocate')
+        && data.maxDailyApplications is number && data.maxDailyApplications >= 1 && data.maxDailyApplications <= 100
+        && data.minMatchScore is number && data.minMatchScore >= 0 && data.minMatchScore <= 100
+        && (!('resumeTailoringMode' in data) || data.resumeTailoringMode in ['conservative', 'balanced', 'keyword_focused'])
+        && isValidOptBool(data, 'autoPrepareCoverLetter')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResumeRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'fileName', 'versionNumber', 'isMaster', 'isActive', 'userVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fileName', 'fileType', 'fileSizeBytes', 'versionNumber', 'label',
+          'isMaster', 'isActive', 'targetJobId', 'storagePath', 'rawText',
+          'tailoredMarkdown', 'extractedData', 'userVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.fileName, 255)
+        && isValidOptStr(data, 'fileType', 100)
+        && isValidOptNum(data, 'fileSizeBytes', 0, 15000000)
+        && data.versionNumber is number && data.versionNumber >= 1 && data.versionNumber <= 1000
+        && isValidOptStr(data, 'label', 200)
+        && data.isMaster is bool
+        && data.isActive is bool
+        && isValidOptStr(data, 'targetJobId', 128)
+        && isValidOptStr(data, 'storagePath', 500)
+        && isValidOptStr(data, 'rawText', 45000)
+        && isValidOptStr(data, 'tailoredMarkdown', 45000)
+        && isValidOptMap(data, 'extractedData')
+        && data.userVerified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestionItem(data, uid) {
+      return data.keys().hasAll(['uid', 'question', 'category', 'status', 'aiGenerated', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'question', 'answer', 'category', 'contextTag',
+          'status', 'aiGenerated', 'isDefault', 'usageCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.question, 500)
+        && isValidOptStr(data, 'answer', 5000)
+        && isValidStr(data.category, 80)
+        && isValidOptStr(data, 'contextTag', 80)
+        && data.status in ['approved', 'suggested', 'needs_user_input']
+        && data.aiGenerated is bool
+        && isValidOptBool(data, 'isDefault')
+        && isValidOptNum(data, 'usageCount', 0, 100000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedJob(data, uid) {
+      return data.keys().hasAll(['uid', 'title', 'company', 'sourceId', 'sourceCapability', 'canonicalUrl', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'title', 'company', 'location', 'workMode', 'employmentType',
+          'salaryRange', 'experienceRange', 'sourceId', 'sourceName',
+          'sourceCapability', 'sourceJobId', 'canonicalUrl', 'description',
+          'descriptionHash', 'postedAt', 'isExpired', 'matchScore',
+          'matchReport', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.title, 200)
+        && isValidStr(data.company, 150)
+        && isValidOptStr(data, 'location', 150)
+        && isValidOptStr(data, 'workMode', 40)
+        && isValidOptStr(data, 'employmentType', 60)
+        && isValidOptStr(data, 'salaryRange', 120)
+        && isValidOptStr(data, 'experienceRange', 80)
+        && isValidStr(data.sourceId, 80)
+        && isValidOptStr(data, 'sourceName', 100)
+        && data.sourceCapability in ['official_api', 'authorized_partner', 'permitted_public_feed', 'manual_handoff', 'disabled']
+        && isValidOptStr(data, 'sourceJobId', 200)
+        && isValidStr(data.canonicalUrl, 1000)
+        && isValidOptStr(data, 'description', 25000)
+        && isValidOptStr(data, 'descriptionHash', 128)
+        && isValidOptStr(data, 'postedAt', 64)
+        && isValidOptBool(data, 'isExpired')
+        && isValidOptNum(data, 'matchScore', 0, 100)
+        && isValidOptMap(data, 'matchReport')
+        && data.status in ['new', 'matched', 'below_threshold', 'preparing', 'applied', 'skipped', 'expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'jobId', 'jobTitle', 'company', 'sourceId',
+          'jobUrl', 'idempotencyKey', 'status', 'submissionMode',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'jobId', 'jobTitle', 'company', 'location', 'sourceId', 'sourceName',
+          'sourceCapability', 'jobUrl', 'idempotencyKey', 'matchScore',
+          'resumeId', 'resumeVersionLabel', 'tailoredResumeMarkdown', 'coverLetter',
+          'generatedAnswers', 'missingFields', 'checklist', 'status', 'submissionMode',
+          'confirmationId', 'submissionError', 'interviewDate', 'interviewRound',
+          'interviewNotes', 'offerDetails', 'submittedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidId(data.jobId)
+        && isValidStr(data.jobTitle, 200)
+        && isValidStr(data.company, 150)
+        && isValidOptStr(data, 'location', 150)
+        && isValidStr(data.sourceId, 80)
+        && isValidOptStr(data, 'sourceName', 100)
+        && (!('sourceCapability' in data) || data.sourceCapability in ['official_api', 'authorized_partner', 'permitted_public_feed', 'manual_handoff', 'disabled'])
+        && isValidStr(data.jobUrl, 1000)
+        && isValidStr(data.idempotencyKey, 180)
+        && isValidOptNum(data, 'matchScore', 0, 100)
+        && isValidOptStr(data, 'resumeId', 128)
+        && isValidOptStr(data, 'resumeVersionLabel', 200)
+        && isValidOptStr(data, 'tailoredResumeMarkdown', 45000)
+        && isValidOptStr(data, 'coverLetter', 15000)
+        && isValidOptMapList(data, 'generatedAnswers', 50)
+        && isValidOptStrList(data, 'missingFields', 50)
+        && isValidOptMapList(data, 'checklist', 30)
+        && data.status in [
+          'new', 'matched', 'preparing', 'ready_for_review', 'needs_user_input',
+          'submitted', 'submission_failed', 'skipped', 'rejected',
+          'interview_scheduled', 'offer_received', 'archived'
+        ]
+        && data.submissionMode in ['authorized_auto', 'manual_handoff']
+        && isValidOptStr(data, 'confirmationId', 200)
+        && isValidOptStr(data, 'submissionError', 1000)
+        && isValidOptStr(data, 'interviewDate', 64)
+        && isValidOptStr(data, 'interviewRound', 120)
+        && isValidOptStr(data, 'interviewNotes', 5000)
+        && isValidOptStr(data, 'offerDetails', 3000)
+        && isValidOptStr(data, 'submittedAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerSettings(data, uid) {
+      return data.keys().hasAll(['uid', 'autoApplyEnabled', 'automationState', 'intervalMinutes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'autoApplyEnabled', 'allowAuthorizedAutoSubmit', 'automationState',
+          'stopRequestedAt', 'cancellationToken', 'intervalMinutes',
+          'lastRunAt', 'nextScheduledRunAt', 'dailyAppliedCount', 'dailyAppliedDate',
+          'enabledConnectors', 'monthlyBudgetUsd', 'estimatedMonthSpendUsd',
+          'estimatedApiCalls', 'notificationPrefs', 'lastError',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.autoApplyEnabled is bool
+        && isValidOptBool(data, 'allowAuthorizedAutoSubmit')
+        && data.automationState in ['stopped', 'searching', 'analyzing', 'preparing', 'submitting', 'waiting_review', 'paused', 'error']
+        && isValidOptStr(data, 'stopRequestedAt', 64)
+        && isValidOptStr(data, 'cancellationToken', 128)
+        && data.intervalMinutes is number && data.intervalMinutes >= 15 && data.intervalMinutes <= 1440
+        && isValidOptStr(data, 'lastRunAt', 64)
+        && isValidOptStr(data, 'nextScheduledRunAt', 64)
+        && isValidOptNum(data, 'dailyAppliedCount', 0, 1000)
+        && isValidOptStr(data, 'dailyAppliedDate', 20)
+        && isValidOptStrList(data, 'enabledConnectors', 30)
+        && isValidOptNum(data, 'monthlyBudgetUsd', 1, 10000)
+        && isValidOptNum(data, 'estimatedMonthSpendUsd', 0, 100000)
+        && isValidOptNum(data, 'estimatedApiCalls', 0, 1000000)
+        && isValidOptMap(data, 'notificationPrefs')
+        && isValidOptStr(data, 'lastError', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, uid) {
+      return data.keys().hasAll(['uid', 'eventKey', 'type', 'title', 'message', 'read', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'eventKey', 'type', 'title', 'message', 'read', 'actionScreen', 'relatedId', 'createdAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.eventKey, 200)
+        && data.type in ['new_match', 'app_prepared', 'app_submitted', 'needs_action', 'submission_failed', 'interview', 'automation_stopped', 'integration_error']
+        && isValidStr(data.title, 180)
+        && isValidStr(data.message, 1000)
+        && data.read is bool
+        && isValidOptStr(data, 'actionScreen', 60)
+        && isValidOptStr(data, 'relatedId', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWorkerLog(data, uid) {
+      return data.keys().hasAll(['uid', 'trigger', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'trigger', 'status', 'jobsDiscovered', 'jobsMatched',
+          'appsPrepared', 'appsSubmitted', 'appsSkipped', 'stopTriggered',
+          'summary', 'createdAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.trigger in ['manual_run_now', 'cloud_scheduler', 'stop_signal']
+        && data.status in ['running', 'completed', 'stopped', 'failed']
+        && isValidOptNum(data, 'jobsDiscovered', 0, 10000)
+        && isValidOptNum(data, 'jobsMatched', 0, 10000)
+        && isValidOptNum(data, 'appsPrepared', 0, 10000)
+        && isValidOptNum(data, 'appsSubmitted', 0, 10000)
+        && isValidOptNum(data, 'appsSkipped', 0, 10000)
+        && isValidOptBool(data, 'stopTriggered')
+        && isValidOptStr(data, 'summary', 1000)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Multi-User Isolated Collections
+    // ---------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update onboarding or display settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'onboardingCompleted', 'onboardingStep', 'themePreference', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(uid) && isOwner(uid);
+
+      // Profile Subcollection (strictly owner-isolated PII)
+      match /profile/{profileId} {
+        allow get: if isValidId(uid) && isValidId(profileId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(profileId)
+          && isOwner(uid)
+          && isValidUserProfile(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(profileId)
+          && isOwner(uid)
+          && isValidUserProfile(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Edit personal and professional details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'mobile', 'currentCity', 'state', 'country',
+              'currentCompany', 'currentDesignation', 'totalExperienceYears',
+              'currentCtcLpa', 'expectedCtcLpa', 'noticePeriodDays',
+              'lastWorkingDate', 'earliestJoiningDate', 'preferredEmploymentTypes',
+              'willingToRelocate', 'workAuthorization', 'preferredWorkMode',
+              'linkedinUrl', 'githubUrl', 'portfolioUrl', 'summary', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(profileId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Preferences Subcollection
+      match /preferences/{prefId} {
+        allow get: if isValidId(uid) && isValidId(prefId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(prefId)
+          && isOwner(uid)
+          && isValidJobPreferences(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(prefId)
+          && isOwner(uid)
+          && isValidJobPreferences(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Update job preferences
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'targetJobTitles', 'primaryRole', 'secondaryRoles',
+              'requiredSkills', 'optionalSkills', 'minExperienceYears', 'maxExperienceYears',
+              'minSalaryLpa', 'maxSalaryLpa', 'preferredLocations', 'workModes',
+              'companyType', 'preferredIndustries', 'companyExclusions',
+              'employmentTypes', 'willingToRelocate', 'maxDailyApplications',
+              'minMatchScore', 'resumeTailoringMode', 'autoPrepareCoverLetter', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(prefId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Resumes Subcollection
+      match /resumes/{resumeId} {
+        allow get: if isValidId(uid) && isValidId(resumeId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(resumeId)
+          && isOwner(uid)
+          && isValidResumeRecord(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(resumeId)
+          && isOwner(uid)
+          && isValidResumeRecord(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Verify or edit extracted resume data and active flag
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'isActive', 'extractedData', 'tailoredMarkdown', 'userVerified', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(resumeId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Question Bank Subcollection
+      match /questionBank/{questionId} {
+        allow get: if isValidId(uid) && isValidId(questionId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(questionId)
+          && isOwner(uid)
+          && isValidQuestionItem(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(questionId)
+          && isOwner(uid)
+          && isValidQuestionItem(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Edit or approve question answer
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'question', 'answer', 'category', 'contextTag', 'status', 'aiGenerated', 'usageCount', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(questionId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Saved Jobs Subcollection
+      match /savedJobs/{jobId} {
+        allow get: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(jobId)
+          && isOwner(uid)
+          && isValidSavedJob(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(jobId)
+          && isOwner(uid)
+          && isValidSavedJob(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Save AI match score and report
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'matchScore', 'matchReport', 'status', 'isExpired', 'descriptionHash', 'updatedAt'
+            ]) ||
+            // Action: Update status (skip / preparing / applied)
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Applications Subcollection
+      match /applications/{applicationId} {
+        allow get: if isValidId(uid) && isValidId(applicationId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(applicationId)
+          && isOwner(uid)
+          && isValidApplication(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(applicationId)
+          && isOwner(uid)
+          && isValidApplication(incoming(), uid)
+          && existing().status != 'archived'
+          && incoming().uid == existing().uid
+          && incoming().jobId == existing().jobId
+          && incoming().idempotencyKey == existing().idempotencyKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Update prepared content or answers before submission
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'resumeId', 'resumeVersionLabel', 'tailoredResumeMarkdown', 'coverLetter',
+              'generatedAnswers', 'missingFields', 'checklist', 'status', 'updatedAt'
+            ]) ||
+            // Action: Record authorized submission or manual handoff completion
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'confirmationId', 'submissionError', 'submittedAt', 'checklist', 'updatedAt'
+            ]) ||
+            // Action: Update interview & offer tracking
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'interviewDate', 'interviewRound', 'interviewNotes', 'offerDetails', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(applicationId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Worker Settings Subcollection (including STOP APPLYING kill switch)
+      match /workerSettings/{settingsId} {
+        allow get: if isValidId(uid) && isValidId(settingsId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(settingsId)
+          && isOwner(uid)
+          && isValidWorkerSettings(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(settingsId)
+          && isOwner(uid)
+          && isValidWorkerSettings(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: STOP APPLYING kill switch
+            (incoming().autoApplyEnabled == false
+              && incoming().automationState == 'stopped'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'autoApplyEnabled', 'automationState', 'stopRequestedAt', 'cancellationToken', 'updatedAt'
+              ])) ||
+            // Action: Start / Pause / Resume / Worker state progression
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'autoApplyEnabled', 'allowAuthorizedAutoSubmit', 'automationState',
+              'cancellationToken', 'intervalMinutes', 'lastRunAt', 'nextScheduledRunAt',
+              'dailyAppliedCount', 'dailyAppliedDate', 'enabledConnectors',
+              'monthlyBudgetUsd', 'estimatedMonthSpendUsd', 'estimatedApiCalls',
+              'notificationPrefs', 'lastError', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(settingsId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Notifications Subcollection
+      match /notifications/{notificationId} {
+        allow get: if isValidId(uid) && isValidId(notificationId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(notificationId)
+          && isOwner(uid)
+          && isValidNotification(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(notificationId)
+          && isOwner(uid)
+          && isValidNotification(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().eventKey == existing().eventKey
+          && incoming().createdAt == existing().createdAt
+          && hasParentUser(uid)
+          && (
+            // Action: Mark notification read/unread
+            incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          );
+        allow delete: if isValidId(uid) && isValidId(notificationId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Worker Logs Subcollection (append-only audit log)
+      match /workerLogs/{logId} {
+        allow get: if isValidId(uid) && isValidId(logId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(logId)
+          && isOwner(uid)
+          && isValidWorkerLog(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasParentUser(uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(logId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+    }
+  }
+}
