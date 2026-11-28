@@ -390,4 +390,64 @@ describe('ApplyPilot AI — Compliance, STOP APPLYING & Idempotency Tests', () =
     expect(autoOnly.pendingCount).toBe(0);
     expect(autoOnly.submissionSuccessRate).toBe(67);
   });
+
+  it('Diagnoses Cloudflare auth/unauthorized-domain and popup-blocked errors with actionable Firebase links and redirect fallback', async () => {
+    const { formatFirebaseAuthError } = await import('../src/lib/authDiagnostics.ts');
+
+    const unauth = formatFirebaseAuthError(
+      { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
+      'applypilot-ai.pages.dev',
+      'double-bedrock-zbpf3'
+    );
+    expect(unauth.isUnauthorizedDomain).toBe(true);
+    expect(unauth.currentHostname).toBe('applypilot-ai.pages.dev');
+    expect(unauth.firebaseConsoleUrl).toContain('double-bedrock-zbpf3/authentication/settings');
+
+    const blocked = formatFirebaseAuthError(
+      { code: 'auth/popup-blocked' },
+      'applypilot-ai.pages.dev',
+      'double-bedrock-zbpf3'
+    );
+    expect(blocked.isUnauthorizedDomain).toBe(false);
+    expect(blocked.suggestRedirectFallback).toBe(true);
+  });
+
+  it('Resolves VITE_API_BASE_URL cleanly and rejects static HTML responses on /api routes with actionable guidance', async () => {
+    const { resolveApiUrl, parseJsonApiResponse } = await import('../src/lib/apiHelpers.ts');
+
+    expect(resolveApiUrl('/api/system/status', '')).toBe('/api/system/status');
+    expect(resolveApiUrl('/api/system/status', 'https://backend.run.app/')).toBe(
+      'https://backend.run.app/api/system/status'
+    );
+
+    const htmlResp = {
+      ok: true,
+      status: 200,
+      headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null) },
+      json: async () => {
+        throw new Error('Unexpected token <');
+      },
+    };
+
+    await expect(
+      parseJsonApiResponse(htmlResp, '/api/resume/parse', 'Resume parsing failed')
+    ).rejects.toThrow(/VITE_API_BASE_URL/);
+  });
+
+  it('Prevents NaN/undefined/Infinity values from reaching Firestore via clampNum and ships Cloudflare _headers/_redirects', async () => {
+    const { clampNum } = await import('../shared/sanitize.ts');
+
+    expect(clampNum(undefined, 75, 0, 100)).toBe(75);
+    expect(clampNum(Number.NaN, 75, 0, 100)).toBe(75);
+    expect(clampNum('', 75, 0, 100)).toBe(75);
+    expect(clampNum(Number.POSITIVE_INFINITY, 10, 1, 100)).toBe(10);
+    expect(clampNum(0, 75, 0, 100)).toBe(0);
+    expect(clampNum(140, 75, 0, 100)).toBe(100);
+
+    const headers = fs.readFileSync(path.resolve(process.cwd(), 'public/_headers'), 'utf-8');
+    const redirects = fs.readFileSync(path.resolve(process.cwd(), 'public/_redirects'), 'utf-8');
+    expect(headers).toContain('Cross-Origin-Opener-Policy: same-origin-allow-popups');
+    expect(redirects).toContain('/* /index.html 200');
+  });
 });
+

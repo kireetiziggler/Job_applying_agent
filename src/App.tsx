@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { AppProvider, useApp } from './context/AppContext.tsx';
+import { signOutUser } from './lib/firebase.ts';
 import { LoginScreen } from './components/LoginScreen.tsx';
 import { OnboardingWizard } from './components/OnboardingWizard.tsx';
 import { DashboardScreen } from './components/DashboardScreen.tsx';
@@ -121,6 +122,8 @@ function WorkspaceShell() {
     firebaseUser,
     authLoading,
     dataLoading,
+    initError,
+    retryWorkspaceInit,
     account,
     activeScreen,
     setActiveScreen,
@@ -150,6 +153,37 @@ function WorkspaceShell() {
 
   if (!firebaseUser) {
     return <LoginScreen />;
+  }
+
+  if (initError && !account) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+        <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+          <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            Could not load your workspace
+          </h1>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            Your Google session succeeded, but Firestore initialization returned an error. Check your internet connection and retry.
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={retryWorkspaceInit}
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+            >
+              Retry Workspace Load
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="px-4 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (account && !account.onboardingCompleted) {

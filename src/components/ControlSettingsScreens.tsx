@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Check,
@@ -13,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
+import { apiJson } from '../lib/apiClient.ts';
 import { signOutUser } from '../lib/firebase.ts';
 import {
   deleteAllUserData,
@@ -172,12 +173,22 @@ export function AutomationSettingsScreen() {
     workerSettings,
     workerLogs,
     systemStatus,
+    handleStartApplying,
     handleStopApplying,
     isStopping,
     notify,
   } = useApp();
 
   const [saving, setSaving] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState<string>(
+    String(workerSettings?.monthlyBudgetUsd ?? 15)
+  );
+
+  useEffect(() => {
+    if (workerSettings?.monthlyBudgetUsd !== undefined) {
+      setBudgetDraft(String(workerSettings.monthlyBudgetUsd));
+    }
+  }, [workerSettings?.monthlyBudgetUsd]);
 
   if (!workerSettings) return null;
 
@@ -191,6 +202,12 @@ export function AutomationSettingsScreen() {
     setSaving(true);
     try {
       await updateWorkerSettings(firebaseUser.uid, patch);
+      if (
+        workerSettings.autoApplyEnabled &&
+        (patch.intervalMinutes !== undefined || patch.allowAuthorizedAutoSubmit !== undefined)
+      ) {
+        void handleStartApplying();
+      }
       notify('success', 'Automation setting saved.');
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Failed to save setting.');
@@ -250,8 +267,15 @@ export function AutomationSettingsScreen() {
               type="number"
               min={1}
               max={1000}
-              defaultValue={workerSettings.monthlyBudgetUsd}
-              onBlur={(e) => handlePatch({ monthlyBudgetUsd: Math.max(1, Number(e.target.value) || 15) })}
+              value={budgetDraft}
+              onChange={(e) => setBudgetDraft(e.target.value)}
+              onBlur={() => {
+                const parsed = Math.max(1, Number(budgetDraft) || 15);
+                setBudgetDraft(String(parsed));
+                if (parsed !== workerSettings.monthlyBudgetUsd) {
+                  void handlePatch({ monthlyBudgetUsd: parsed });
+                }
+              }}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono tabular-nums"
             />
           </div>
@@ -484,6 +508,7 @@ export function AccountSettingsScreen() {
     if (!firebaseUser || confirmDelete !== 'DELETE') return;
     setDeleting(true);
     try {
+      await apiJson('/api/worker/stop', { method: 'POST' }).catch(() => {});
       await deleteAllUserData(firebaseUser.uid);
       await signOutUser();
     } catch (err) {

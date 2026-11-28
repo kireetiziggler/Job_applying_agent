@@ -87,7 +87,9 @@ export function JobDiscoveryScreen() {
           enabledConnectors: workerSettings?.enabledConnectors || [
             'applypilot_sandbox_ats',
             'greenhouse_public',
+            'lever_public',
             'remotive_public',
+            'jobicy_apac',
           ],
         },
       });
@@ -96,8 +98,17 @@ export function JobDiscoveryScreen() {
 
       let addedCount = 0;
       let duplicateCount = 0;
+      const seenPool: Array<{
+        sourceId: string;
+        sourceJobId?: string;
+        canonicalUrl: string;
+        title: string;
+        company: string;
+        descriptionHash?: string;
+      }> = [...savedJobs];
+
       for (const item of resp.jobs) {
-        if (isDuplicateJobMatch(item, savedJobs)) {
+        if (isDuplicateJobMatch(item, seenPool)) {
           duplicateCount++;
           continue;
         }
@@ -105,6 +116,7 @@ export function JobDiscoveryScreen() {
           ...item,
           status: 'new',
         });
+        seenPool.push(item);
         addedCount++;
       }
 

@@ -43,10 +43,53 @@ const RUNTIME_WORKER_SECRET =
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
 
-// Security headers (iframe-safe for AI Studio preview)
+// Security headers (iframe-safe for AI Studio preview & Google OAuth popups)
 app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Safe CORS middleware for split Cloudflare Pages frontend + Cloud Run Express backend
+const EXPLICIT_ALLOWED_ORIGINS = new Set(
+  [process.env.APP_URL || '', ...(process.env.ALLOWED_ORIGINS || '').split(',')]
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+);
+
+function isOriginAllowed(origin: string): boolean {
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (EXPLICIT_ALLOWED_ORIGINS.has(normalized)) return true;
+  try {
+    const parsed = new URL(normalized);
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.pages.dev')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+app.use('/api', (req, res, next) => {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin && isOriginAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
   next();
 });
 
@@ -725,6 +768,41 @@ app.post('/api/worker/cron', async (req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Catch-all JSON 404 for unknown /api routes
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Structured JSON error handler for Multer upload errors & malformed JSON bodies
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ) => {
+    if (!req.path.startsWith('/api')) {
+      next(err);
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Resume file exceeds the 10 MB size limit. Please upload a smaller PDF, DOC, or DOCX file.'
+          : err.message || 'File upload failed.';
+      res.status(400).json({ error: msg });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'Unexpected server error.';
+    const status = message.includes('Unsupported file format') ? 400 : 500;
+    res.status(status).json({ error: message });
+  }
+);
 
 // ---------------------------------------------------------------------------
 // Frontend Serving (Vite Dev Middleware or Production Static Dist)

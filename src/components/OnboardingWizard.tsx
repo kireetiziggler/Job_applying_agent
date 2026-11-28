@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Upload,
   FileText,
@@ -17,6 +17,7 @@ import {
   saveJobPreferences,
   saveUserProfile,
   updateQuestionBankItem,
+  updateResumeRecord,
   updateUserAccount,
 } from '../lib/firestoreRepo.ts';
 import { DEFAULT_INDIAN_LOCATIONS } from '../../shared/constants.ts';
@@ -62,14 +63,19 @@ export function OnboardingWizard() {
   const [generatingQId, setGeneratingQId] = useState<string | null>(null);
   const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({});
 
+  const profileHydratedRef = useRef(false);
+  const prefsHydratedRef = useRef(false);
+
   useEffect(() => {
-    if (profile) {
+    if (profile && !profileHydratedRef.current) {
+      profileHydratedRef.current = true;
       setProfileForm(profile);
     }
   }, [profile]);
 
   useEffect(() => {
-    if (preferences) {
+    if (preferences && !prefsHydratedRef.current) {
+      prefsHydratedRef.current = true;
       setPrefForm(preferences);
       setTitlesInput((preferences.targetJobTitles || []).join(', '));
       setReqSkillsInput((preferences.requiredSkills || []).join(', '));
@@ -150,6 +156,9 @@ export function OnboardingWizard() {
     setSaving(true);
     try {
       if (extracted) {
+        if (activeMasterResume?.isActive) {
+          await updateResumeRecord(firebaseUser.uid, activeMasterResume.id, { isActive: false });
+        }
         await createResumeVersion(firebaseUser.uid, {
           file: selectedFile || undefined,
           fileName: parsedMeta?.fileName || activeMasterResume?.fileName || 'master-resume.pdf',

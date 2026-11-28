@@ -1,4 +1,7 @@
 import { auth } from './firebase.ts';
+import { parseJsonApiResponse, resolveApiUrl } from './apiHelpers.ts';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '';
 
 async function getBearerHeaders(): Promise<Record<string, string>> {
   const user = auth.currentUser;
@@ -13,24 +16,25 @@ async function getBearerHeaders(): Promise<Record<string, string>> {
 
 export async function apiJson<T>(url: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const authHeaders = await getBearerHeaders();
-  const resp = await fetch(url, {
-    method: options.method || 'GET',
-    headers: {
-      ...authHeaders,
-      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const targetUrl = resolveApiUrl(url, API_BASE_URL);
 
-  const payload = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    const msg =
-      (payload as { error?: string; blockReasons?: string[] }).error ||
-      `Request failed (${resp.status})`;
-    const reasons = (payload as { blockReasons?: string[] }).blockReasons;
-    throw new Error(reasons?.length ? `${msg} ${reasons.join(' ')}` : msg);
+  let resp: Response;
+  try {
+    resp = await fetch(targetUrl, {
+      method: options.method || 'GET',
+      headers: {
+        ...authHeaders,
+        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new Error(
+      `Could not reach ApplyPilot AI backend (${targetUrl}). Check your network connection or VITE_API_BASE_URL configuration.`
+    );
   }
-  return payload as T;
+
+  return parseJsonApiResponse<T>(resp, url, 'Request failed');
 }
 
 export async function apiUploadResume<T>(file?: File, rawText?: string): Promise<T> {
@@ -43,15 +47,19 @@ export async function apiUploadResume<T>(file?: File, rawText?: string): Promise
     formData.append('rawText', rawText);
   }
 
-  const resp = await fetch('/api/resume/parse', {
-    method: 'POST',
-    headers: authHeaders,
-    body: formData,
-  });
-
-  const payload = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error((payload as { error?: string }).error || 'Resume parsing failed.');
+  const targetUrl = resolveApiUrl('/api/resume/parse', API_BASE_URL);
+  let resp: Response;
+  try {
+    resp = await fetch(targetUrl, {
+      method: 'POST',
+      headers: authHeaders,
+      body: formData,
+    });
+  } catch {
+    throw new Error(
+      `Could not reach ApplyPilot AI resume parser (${targetUrl}). Check your network connection or VITE_API_BASE_URL configuration.`
+    );
   }
-  return payload as T;
+
+  return parseJsonApiResponse<T>(resp, '/api/resume/parse', 'Resume parsing failed.');
 }

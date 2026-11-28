@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, deleteObject } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase.ts';
+import { clampNum } from '../../shared/sanitize.ts';
 import { DEFAULT_FAQ_QUESTIONS, DEFAULT_NOTIFICATION_PREFS } from '../../shared/constants.ts';
 import type {
   ApplicationRecord,
@@ -229,10 +230,10 @@ export async function saveUserProfile(uid: string, data: Partial<UserProfile>) {
       country: clampStr(data.country || 'India', 100),
       currentCompany: clampStr(data.currentCompany, 150),
       currentDesignation: clampStr(data.currentDesignation, 150),
-      totalExperienceYears: Math.min(60, Math.max(0, Number(data.totalExperienceYears) || 0)),
-      currentCtcLpa: Math.min(500, Math.max(0, Number(data.currentCtcLpa) || 0)),
-      expectedCtcLpa: Math.min(500, Math.max(0, Number(data.expectedCtcLpa) || 0)),
-      noticePeriodDays: Math.min(365, Math.max(0, Number(data.noticePeriodDays) || 0)),
+      totalExperienceYears: clampNum(data.totalExperienceYears, 0, 0, 60),
+      currentCtcLpa: clampNum(data.currentCtcLpa, 0, 0, 500),
+      expectedCtcLpa: clampNum(data.expectedCtcLpa, 0, 0, 500),
+      noticePeriodDays: clampNum(data.noticePeriodDays, 0, 0, 365),
       lastWorkingDate: clampStr(data.lastWorkingDate, 32),
       earliestJoiningDate: clampStr(data.earliestJoiningDate, 32),
       preferredEmploymentTypes: clampList(data.preferredEmploymentTypes, 10),
@@ -267,10 +268,10 @@ export async function saveJobPreferences(uid: string, data: Partial<JobPreferenc
       secondaryRoles: clampList(data.secondaryRoles, 20),
       requiredSkills: clampList(data.requiredSkills, 50),
       optionalSkills: clampList(data.optionalSkills, 50),
-      minExperienceYears: Math.min(60, Math.max(0, Number(data.minExperienceYears) || 0)),
-      maxExperienceYears: Math.min(60, Math.max(0, Number(data.maxExperienceYears) || 10)),
-      minSalaryLpa: Math.min(500, Math.max(0, Number(data.minSalaryLpa) || 0)),
-      maxSalaryLpa: Math.min(500, Math.max(0, Number(data.maxSalaryLpa) || 50)),
+      minExperienceYears: clampNum(data.minExperienceYears, 0, 0, 60),
+      maxExperienceYears: clampNum(data.maxExperienceYears, 10, 0, 60),
+      minSalaryLpa: clampNum(data.minSalaryLpa, 0, 0, 500),
+      maxSalaryLpa: clampNum(data.maxSalaryLpa, 50, 0, 500),
       preferredLocations: clampList(data.preferredLocations, 25),
       workModes: clampList(data.workModes, 10),
       companyType: data.companyType || 'Both',
@@ -278,8 +279,8 @@ export async function saveJobPreferences(uid: string, data: Partial<JobPreferenc
       companyExclusions: clampList(data.companyExclusions, 50),
       employmentTypes: clampList(data.employmentTypes, 10),
       willingToRelocate: Boolean(data.willingToRelocate),
-      maxDailyApplications: Math.min(100, Math.max(1, Number(data.maxDailyApplications) || 10)),
-      minMatchScore: Math.min(100, Math.max(0, Number(data.minMatchScore) ?? 75)),
+      maxDailyApplications: clampNum(data.maxDailyApplications, 10, 1, 100),
+      minMatchScore: clampNum(data.minMatchScore, 75, 0, 100),
       resumeTailoringMode: data.resumeTailoringMode || 'balanced',
       autoPrepareCoverLetter: data.autoPrepareCoverLetter !== false,
       updatedAt: serverTimestamp(),
@@ -339,8 +340,8 @@ export async function createResumeVersion(
       uid,
       fileName: clampStr(params.fileName, 255),
       fileType: clampStr(params.fileType, 100),
-      fileSizeBytes: Math.min(15000000, Math.max(0, params.fileSizeBytes || 0)),
-      versionNumber: Math.max(1, params.versionNumber),
+      fileSizeBytes: clampNum(params.fileSizeBytes, 0, 0, 15000000),
+      versionNumber: clampNum(params.versionNumber, 1, 1, 10000),
       label: clampStr(params.label, 200),
       isMaster: params.isMaster,
       isActive: params.isActive,
@@ -495,7 +496,7 @@ export async function saveDiscoveredJob(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (job.matchScore !== undefined) payload.matchScore = Math.min(100, Math.max(0, job.matchScore));
+    if (job.matchScore !== undefined) payload.matchScore = clampNum(job.matchScore, 0, 0, 100);
     if (job.matchReport !== undefined) payload.matchReport = job.matchReport;
 
     await setDoc(doc(db, 'users', uid, 'savedJobs', id), payload);
@@ -512,10 +513,11 @@ export async function updateSavedJob(
 ) {
   const path = `users/${uid}/savedJobs/${jobId}`;
   try {
-    await updateDoc(doc(db, 'users', uid, 'savedJobs', jobId), {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    });
+    const cleanPatch: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() };
+    if (patch.matchScore !== undefined) {
+      cleanPatch.matchScore = clampNum(patch.matchScore, 0, 0, 100);
+    }
+    await updateDoc(doc(db, 'users', uid, 'savedJobs', jobId), cleanPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -552,7 +554,7 @@ export async function createApplicationRecord(
       sourceCapability: appData.sourceCapability,
       jobUrl: clampStr(appData.jobUrl, 1000),
       idempotencyKey: clampStr(appData.idempotencyKey, 180),
-      matchScore: Math.min(100, Math.max(0, appData.matchScore || 0)),
+      matchScore: clampNum(appData.matchScore, 0, 0, 100),
       resumeId: clampStr(appData.resumeId, 128),
       resumeVersionLabel: clampStr(appData.resumeVersionLabel, 200),
       tailoredResumeMarkdown: (appData.tailoredResumeMarkdown || '').slice(0, 45000),
@@ -726,10 +728,23 @@ export async function updateWorkerSettings(
 ) {
   const path = `users/${uid}/workerSettings/default`;
   try {
-    await updateDoc(doc(db, 'users', uid, 'workerSettings', 'default'), {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    });
+    const cleanPatch: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() };
+    if (patch.intervalMinutes !== undefined) {
+      cleanPatch.intervalMinutes = clampNum(patch.intervalMinutes, 60, 5, 1440);
+    }
+    if (patch.dailyAppliedCount !== undefined) {
+      cleanPatch.dailyAppliedCount = clampNum(patch.dailyAppliedCount, 0, 0, 1000);
+    }
+    if (patch.monthlyBudgetUsd !== undefined) {
+      cleanPatch.monthlyBudgetUsd = clampNum(patch.monthlyBudgetUsd, 15, 1, 10000);
+    }
+    if (patch.estimatedMonthSpendUsd !== undefined) {
+      cleanPatch.estimatedMonthSpendUsd = clampNum(patch.estimatedMonthSpendUsd, 0, 0, 100000);
+    }
+    if (patch.estimatedApiCalls !== undefined) {
+      cleanPatch.estimatedApiCalls = clampNum(patch.estimatedApiCalls, 0, 0, 1000000);
+    }
+    await updateDoc(doc(db, 'users', uid, 'workerSettings', 'default'), cleanPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

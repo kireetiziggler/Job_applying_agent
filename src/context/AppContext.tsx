@@ -1,7 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase.ts';
+import {
+  auth,
+  db,
+  FIREBASE_PROJECT_ID,
+  logFirestoreError,
+  OperationType,
+  resolveGoogleRedirectResult,
+  signOutUser,
+} from '../lib/firebase.ts';
+import { formatFirebaseAuthError, type AuthErrorDiagnosis } from '../lib/authDiagnostics.ts';
 import {
   appendWorkerLog,
   createApplicationRecord,
@@ -58,6 +67,10 @@ interface AppContextValue {
   firebaseUser: User | null;
   authLoading: boolean;
   dataLoading: boolean;
+  authError: AuthErrorDiagnosis | null;
+  clearAuthError: () => void;
+  initError: string | null;
+  retryWorkspaceInit: () => void;
   account: UserAccount | null;
   profile: UserProfile | null;
   preferences: JobPreferences | null;
@@ -108,6 +121,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
+  const [initializedUid, setInitializedUid] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorDiagnosis | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
+  const [initRetryCount, setInitRetryCount] = useState(0);
 
   const [account, setAccount] = useState<UserAccount | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -179,12 +196,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+  const retryWorkspaceInit = useCallback(() => {
+    setInitError(null);
+    setInitRetryCount((c) => c + 1);
+  }, []);
+
+  // Resolve any pending Google Sign-In redirect result on page boot
+  useEffect(() => {
+    let active = true;
+    void resolveGoogleRedirectResult().catch((err) => {
+      if (!active) return;
+      setAuthError(formatFirebaseAuthError(err, undefined, FIREBASE_PROJECT_ID));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Auth listener
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user && !user.emailVerified) {
+        setAuthError(
+          formatFirebaseAuthError({ code: 'auth/email-not-verified' }, undefined, FIREBASE_PROJECT_ID)
+        );
+        void signOutUser().catch(() => {});
+        setFirebaseUser(null);
+        setInitializedUid(null);
+        setAuthLoading(false);
+        return;
+      }
+
       setFirebaseUser(user);
       setAuthLoading(false);
       if (!user) {
+        setInitializedUid(null);
+        setInitError(null);
         setAccount(null);
         setProfile(null);
         setPreferences(null);
@@ -196,32 +244,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setNotifications([]);
         setWorkerLogs([]);
         setSystemStatus(null);
-        return;
-      }
-
-      setDataLoading(true);
-      try {
-        await ensureUserInitialized({
-          uid: user.uid,
-          email: user.email || '',
-          displayName: user.displayName || user.email?.split('@')[0] || 'User',
-          photoURL: user.photoURL || '',
-        });
-        await refreshSystemStatus();
-      } catch (err) {
-        notify('error', err instanceof Error ? err.message : 'Failed to initialize user workspace.');
-      } finally {
-        setDataLoading(false);
       }
     });
     return () => unsub();
-  }, [notify, refreshSystemStatus]);
+  }, []);
 
-  // Real-time Firestore subscriptions (attached strictly when authenticated)
+  // Bootstrap user workspace strictly BEFORE attaching Firestore real-time listeners
   useEffect(() => {
     if (!firebaseUser) return;
+    let cancelled = false;
+
+    setDataLoading(true);
+    setInitError(null);
+
+    void (async () => {
+      try {
+        const initializedAccount = await ensureUserInitialized({
+          uid: firebaseUser.uid,
+          email: firebaseUser.email || '',
+          displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
+          photoURL: firebaseUser.photoURL || '',
+        });
+        if (cancelled) return;
+        setAccount(initializedAccount);
+        setInitializedUid(firebaseUser.uid);
+        void refreshSystemStatus();
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : 'Failed to initialize user workspace.';
+        setInitError(msg);
+        notify('error', 'Could not initialize your workspace. Click Retry to reconnect.');
+      } finally {
+        if (!cancelled) {
+          setDataLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser, initRetryCount, notify, refreshSystemStatus]);
+
+  // Real-time Firestore subscriptions (attached strictly AFTER workspace initialization succeeds)
+  useEffect(() => {
+    if (!firebaseUser || initializedUid !== firebaseUser.uid) return;
     const uid = firebaseUser.uid;
     const unsubs: Array<() => void> = [];
+    const onSnapError = (op: OperationType, path: string) => (err: unknown) => {
+      if (!auth.currentUser) return;
+      logFirestoreError(err, op, path);
+    };
 
     unsubs.push(
       onSnapshot(
@@ -232,7 +305,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setAccount(acc);
           }
         },
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+        onSnapError(OperationType.GET, `users/${uid}`)
       )
     );
 
@@ -240,7 +313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         doc(db, 'users', uid, 'profile', 'default'),
         (snap) => setProfile(snap.exists() ? (snap.data() as UserProfile) : null),
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/profile/default`)
+        onSnapError(OperationType.GET, `users/${uid}/profile/default`)
       )
     );
 
@@ -248,7 +321,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         doc(db, 'users', uid, 'preferences', 'default'),
         (snap) => setPreferences(snap.exists() ? (snap.data() as JobPreferences) : null),
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/preferences/default`)
+        onSnapError(OperationType.GET, `users/${uid}/preferences/default`)
       )
     );
 
@@ -256,7 +329,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         doc(db, 'users', uid, 'workerSettings', 'default'),
         (snap) => setWorkerSettings(snap.exists() ? (snap.data() as WorkerSettings) : null),
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}/workerSettings/default`)
+        onSnapError(OperationType.GET, `users/${uid}/workerSettings/default`)
       )
     );
 
@@ -269,7 +342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => (b.versionNumber || 0) - (a.versionNumber || 0));
           setResumes(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/resumes`)
+        onSnapError(OperationType.LIST, `users/${uid}/resumes`)
       )
     );
 
@@ -282,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => a.id.localeCompare(b.id));
           setQuestionBank(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/questionBank`)
+        onSnapError(OperationType.LIST, `users/${uid}/questionBank`)
       )
     );
 
@@ -295,7 +368,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
           setSavedJobs(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/savedJobs`)
+        onSnapError(OperationType.LIST, `users/${uid}/savedJobs`)
       )
     );
 
@@ -308,7 +381,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
           setApplications(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/applications`)
+        onSnapError(OperationType.LIST, `users/${uid}/applications`)
       )
     );
 
@@ -321,7 +394,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
           setNotifications(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/notifications`)
+        onSnapError(OperationType.LIST, `users/${uid}/notifications`)
       )
     );
 
@@ -334,12 +407,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
           setWorkerLogs(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/workerLogs`)
+        onSnapError(OperationType.LIST, `users/${uid}/workerLogs`)
       )
     );
 
     return () => unsubs.forEach((fn) => fn());
-  }, [firebaseUser]);
+  }, [firebaseUser, initializedUid]);
 
   const activeMasterResume = useMemo(() => {
     return (
@@ -695,6 +768,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     firebaseUser,
     authLoading,
     dataLoading,
+    authError,
+    clearAuthError,
+    initError,
+    retryWorkspaceInit,
     account,
     profile,
     preferences,

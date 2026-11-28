@@ -67,3 +67,23 @@ chmod +x deployment/setup-cloud-scheduler.sh
    ```
 2. Close your browser completely and verify new logs appear under `users/{uid}/workerLogs`.
 3. Click **STOP APPLYING** on the dashboard and confirm `workerSettings/default.autoApplyEnabled == false` immediately prevents any further authorized submissions during the next scheduled trigger.
+
+---
+
+## Deploying to Cloudflare Pages via GitHub
+
+ApplyPilot AI is a full-stack app (React SPA + Node/Express API for Gemini AI and job connectors). When deploying the frontend on **Cloudflare Pages**:
+
+1. **Build settings in Cloudflare Pages**:
+   - **Build command**: `npm run build`
+   - **Build output directory**: `dist`
+   - Static files `public/_headers` (enabling `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Sign-In popups) and `public/_redirects` (SPA fallback) are copied into `dist/` automatically.
+2. **Authorize your Cloudflare domain in Firebase (required for Google Sign-In)**:
+   - Open Firebase Console → **Authentication → Settings → Authorized domains**.
+   - Click **Add domain** and add your Cloudflare Pages hostname (for example `your-project.pages.dev` and any custom domain).
+   - Without this, Firebase blocks Google Sign-In with `auth/unauthorized-domain`.
+3. **Connect the Node/Express AI backend (required for Resume Parsing, AI Match, and Job Discovery)**:
+   - Cloudflare Pages serves static files only and does not run `server.ts`.
+   - Deploy `server.ts` to Google Cloud Run (Step 4 above), then set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in Cloudflare Pages → **Settings → Environment variables** and redeploy.
+   - If using a custom domain on Cloudflare (not `*.pages.dev`), also set `ALLOWED_ORIGINS=https://your-custom-domain.com` on the Cloud Run backend service.
+

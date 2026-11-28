@@ -1,24 +1,67 @@
 import React, { useState } from 'react';
-import { ShieldCheck, OctagonAlert, FileCheck2, Compass, ArrowRight, Loader2 } from 'lucide-react';
-import { signInWithGooglePopup } from '../lib/firebase.ts';
+import {
+  ShieldCheck,
+  OctagonAlert,
+  FileCheck2,
+  Compass,
+  ArrowRight,
+  Loader2,
+  Copy,
+  Check,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  FIREBASE_PROJECT_ID,
+  signInWithGooglePopup,
+  signInWithGoogleRedirect,
+} from '../lib/firebase.ts';
+import { formatFirebaseAuthError, type AuthErrorDiagnosis } from '../lib/authDiagnostics.ts';
+import { useApp } from '../context/AppContext.tsx';
 
 const LOGIN_VISUAL_PATH = '/src/assets/images/login_workspace_architecture_1795861257307.jpg';
 
 export function LoginScreen() {
+  const { authError, clearAuthError } = useApp();
   const [signingIn, setSigningIn] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [redirecting, setRedirecting] = useState(false);
+  const [localDiagnosis, setLocalDiagnosis] = useState<AuthErrorDiagnosis | null>(null);
+  const [copiedHost, setCopiedHost] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
+
+  const activeDiagnosis = localDiagnosis || authError;
 
   const handleGoogleLogin = async () => {
     setSigningIn(true);
-    setError(null);
+    setLocalDiagnosis(null);
+    clearAuthError();
     try {
       await signInWithGooglePopup();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.';
-      setError(msg.replace(/^Firebase:\s*/i, ''));
+      setLocalDiagnosis(formatFirebaseAuthError(err, undefined, FIREBASE_PROJECT_ID));
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleRedirectLogin = async () => {
+    setRedirecting(true);
+    setLocalDiagnosis(null);
+    clearAuthError();
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setLocalDiagnosis(formatFirebaseAuthError(err, undefined, FIREBASE_PROJECT_ID));
+      setRedirecting(false);
+    }
+  };
+
+  const handleCopyHostname = async (hostname: string) => {
+    try {
+      await navigator.clipboard.writeText(hostname);
+      setCopiedHost(true);
+      setTimeout(() => setCopiedHost(false), 2000);
+    } catch {
+      // Fallback: user can select text directly
     }
   };
 
@@ -55,13 +98,13 @@ export function LoginScreen() {
             <button
               type="button"
               onClick={handleGoogleLogin}
-              disabled={signingIn}
+              disabled={signingIn || redirecting}
               className="w-full min-h-[48px] flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 cursor-pointer"
             >
-              {signingIn ? (
+              {signingIn || redirecting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Signing in with Google…</span>
+                  <span>{redirecting ? 'Redirecting to Google…' : 'Signing in with Google…'}</span>
                 </>
               ) : (
                 <>
@@ -77,12 +120,55 @@ export function LoginScreen() {
               )}
             </button>
 
-            {error && (
+            {activeDiagnosis && (
               <div
                 role="alert"
-                className="p-3.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 text-xs text-red-700 dark:text-red-300"
+                className="p-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 text-xs text-red-800 dark:text-red-200 space-y-2.5"
               >
-                {error}
+                <div className="font-semibold text-red-900 dark:text-red-100">
+                  {activeDiagnosis.title}
+                </div>
+                <p className="leading-relaxed">{activeDiagnosis.message}</p>
+
+                {activeDiagnosis.isUnauthorizedDomain && (
+                  <div className="pt-2 border-t border-red-200/80 dark:border-red-900/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-md px-2.5 py-1.5">
+                      <code className="font-mono text-[11px] text-slate-900 dark:text-slate-100 truncate select-all">
+                        {activeDiagnosis.currentHostname}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyHostname(activeDiagnosis.currentHostname)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
+                      >
+                        {copiedHost ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        {copiedHost ? 'Copied' : 'Copy domain'}
+                      </button>
+                    </div>
+                    <a
+                      href={activeDiagnosis.firebaseConsoleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+                    >
+                      Open Firebase Authorized Domains Settings
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+
+                {activeDiagnosis.suggestRedirectFallback && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={handleRedirectLogin}
+                      disabled={redirecting}
+                      className="w-full py-2 px-3 rounded-md bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      Continue with Redirect Sign-In
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

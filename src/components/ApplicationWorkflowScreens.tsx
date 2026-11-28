@@ -110,6 +110,10 @@ export function ApplicationReviewScreen() {
 
   const handleSavePackEdits = async () => {
     if (!firebaseUser || !activeApp) return;
+    if (activeApp.status === 'archived') {
+      notify('warning', 'Archived applications are locked and cannot be modified.');
+      return;
+    }
     setSaving(true);
     try {
       const updatedAnswers = answersDraft.map((a) => ({
@@ -159,13 +163,17 @@ export function ApplicationReviewScreen() {
 
   const handleMarkSubmittedManually = async () => {
     if (!firebaseUser || !activeApp) return;
+    if (activeApp.status === 'archived') {
+      notify('warning', 'Archived applications cannot be modified.');
+      return;
+    }
     try {
       const submittedAt = new Date().toISOString();
       await recordApplicationSubmission(firebaseUser.uid, activeApp.id, {
         status: 'submitted',
         confirmationId: `MANUAL-${Date.now().toString(36).toUpperCase()}`,
         submittedAt,
-        checklist: activeApp.checklist.map((c) => ({ ...c, completed: true })),
+        checklist: (activeApp.checklist || []).map((c) => ({ ...c, completed: true })),
       });
       await updateSavedJob(firebaseUser.uid, activeApp.jobId, { status: 'applied' }).catch(() => {});
       notify('success', 'Marked as manually submitted in your Application Tracker.');
@@ -218,7 +226,7 @@ export function ApplicationReviewScreen() {
         status: 'submitted',
         confirmationId: resp.confirmationId,
         submittedAt: resp.submittedAt,
-        checklist: activeApp.checklist.map((c) => ({ ...c, completed: true })),
+        checklist: (activeApp.checklist || []).map((c) => ({ ...c, completed: true })),
       });
 
       await updateWorkerSettings(firebaseUser.uid, {
@@ -331,7 +339,7 @@ export function ApplicationReviewScreen() {
                 {activeApp.status.replace(/_/g, ' ')}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-[11px]">{activeApp.idempotencyKey.slice(0, 26)}…</span>
+              <span className="font-mono text-[11px]">{(activeApp.idempotencyKey || '').slice(0, 26)}…</span>
             </div>
             {activeApp.confirmationId && (
               <div className="text-xs text-emerald-700 dark:text-emerald-400 font-medium pt-1">
@@ -344,8 +352,8 @@ export function ApplicationReviewScreen() {
             <button
               type="button"
               onClick={handleSavePackEdits}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              disabled={saving || activeApp.status === 'archived'}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               Save Edits
@@ -359,7 +367,7 @@ export function ApplicationReviewScreen() {
               Copy Full Answer Pack
             </button>
 
-            {canUseAuthorizedConnector && activeApp.status !== 'submitted' && (
+            {canUseAuthorizedConnector && activeApp.status !== 'submitted' && activeApp.status !== 'archived' && (
               <button
                 type="button"
                 onClick={handleAuthorizedSubmit}
@@ -371,7 +379,7 @@ export function ApplicationReviewScreen() {
               </button>
             )}
 
-            {activeApp.jobUrl.startsWith('http') && !activeApp.jobUrl.includes('.local') && (
+            {(activeApp.jobUrl || '').startsWith('http') && !(activeApp.jobUrl || '').includes('.local') && (
               <a
                 href={activeApp.jobUrl}
                 target="_blank"
@@ -383,7 +391,7 @@ export function ApplicationReviewScreen() {
               </a>
             )}
 
-            {activeApp.status !== 'submitted' && (
+            {activeApp.status !== 'submitted' && activeApp.status !== 'archived' && (
               <button
                 type="button"
                 onClick={handleMarkSubmittedManually}
@@ -556,6 +564,10 @@ export function ApplicationTrackerScreen() {
 
   const handleStatusChange = async (app: ApplicationRecord, nextStatus: ApplicationStatus) => {
     if (!firebaseUser) return;
+    if (app.status === 'archived') {
+      notify('warning', 'Archived applications are locked and cannot change status.');
+      return;
+    }
     try {
       await updateApplicationInterview(firebaseUser.uid, app.id, { status: nextStatus });
       if (nextStatus === 'interview_scheduled') {
