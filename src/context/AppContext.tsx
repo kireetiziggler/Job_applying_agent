@@ -25,11 +25,16 @@ import { apiJson } from '../lib/apiClient.ts';
 import { ESTIMATED_COST_PER_GEMINI_CALL_USD } from '../../shared/constants.ts';
 import type {
   ApplicationRecord,
+  DirectJobResult,
+  DirectJobSearchSession,
+  EmailHistoryRecord,
+  GmailConnectionMetadata,
   JobConnectorDefinition,
   JobPreferences,
   NotificationItem,
   QuestionBankItem,
   ResumeRecord,
+  SavedDirectJobRecord,
   SavedJob,
   ScreenId,
   UserAccount,
@@ -82,6 +87,11 @@ interface AppContextValue {
   workerSettings: WorkerSettings | null;
   notifications: NotificationItem[];
   workerLogs: WorkerLog[];
+  directJobSearches: DirectJobSearchSession[];
+  directJobResults: DirectJobResult[];
+  savedDirectJobs: SavedDirectJobRecord[];
+  emailHistory: EmailHistoryRecord[];
+  gmailConnection: GmailConnectionMetadata | null;
   systemStatus: SystemRuntimeStatus | null;
   activeScreen: ScreenId;
   setActiveScreen: (screen: ScreenId) => void;
@@ -136,6 +146,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [workerSettings, setWorkerSettings] = useState<WorkerSettings | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [workerLogs, setWorkerLogs] = useState<WorkerLog[]>([]);
+  const [directJobSearches, setDirectJobSearches] = useState<DirectJobSearchSession[]>([]);
+  const [directJobResults, setDirectJobResults] = useState<DirectJobResult[]>([]);
+  const [savedDirectJobs, setSavedDirectJobs] = useState<SavedDirectJobRecord[]>([]);
+  const [emailHistory, setEmailHistory] = useState<EmailHistoryRecord[]>([]);
+  const [gmailConnection, setGmailConnection] = useState<GmailConnectionMetadata | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemRuntimeStatus | null>(null);
 
   const [activeScreen, setActiveScreen] = useState<ScreenId>('dashboard');
@@ -243,6 +258,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setWorkerSettings(null);
         setNotifications([]);
         setWorkerLogs([]);
+        setDirectJobSearches([]);
+        setDirectJobResults([]);
+        setSavedDirectJobs([]);
+        setEmailHistory([]);
+        setGmailConnection(null);
         setSystemStatus(null);
       }
     });
@@ -408,6 +428,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setWorkerLogs(list);
         },
         onSnapError(OperationType.LIST, `users/${uid}/workerLogs`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'directJobSearches'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<DirectJobSearchSession, 'id'>) }))
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setDirectJobSearches(list);
+        },
+        onSnapError(OperationType.LIST, `users/${uid}/directJobSearches`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'directJobResults'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<DirectJobResult, 'id'>) }))
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setDirectJobResults(list);
+        },
+        onSnapError(OperationType.LIST, `users/${uid}/directJobResults`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'savedDirectJobs'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<SavedDirectJobRecord, 'id'>) }))
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setSavedDirectJobs(list);
+        },
+        onSnapError(OperationType.LIST, `users/${uid}/savedDirectJobs`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'emailHistory'), where('uid', '==', uid)),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<EmailHistoryRecord, 'id'>) }))
+            .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+          setEmailHistory(list);
+        },
+        onSnapError(OperationType.LIST, `users/${uid}/emailHistory`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users', uid, 'gmailConnections'), where('uid', '==', uid)),
+        (snap) => {
+          const defaultDoc = snap.docs.find((d) => d.id === 'default') || snap.docs[0];
+          setGmailConnection(defaultDoc ? (defaultDoc.data() as GmailConnectionMetadata) : null);
+        },
+        onSnapError(OperationType.LIST, `users/${uid}/gmailConnections`)
       )
     );
 
@@ -783,6 +866,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     workerSettings,
     notifications,
     workerLogs,
+    directJobSearches,
+    directJobResults,
+    savedDirectJobs,
+    emailHistory,
+    gmailConnection,
     systemStatus,
     activeScreen,
     setActiveScreen,

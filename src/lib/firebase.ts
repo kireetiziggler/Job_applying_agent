@@ -10,11 +10,13 @@ import {
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { clearInMemoryGmailSession } from './gmailAuth.ts';
 
 const app = initializeApp(firebaseConfig);
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const firestoreDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = firestoreDbId ? getFirestore(app, firestoreDbId) : getFirestore(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
@@ -34,6 +36,7 @@ export async function resolveGoogleRedirectResult() {
 }
 
 export async function signOutUser() {
+  clearInMemoryGmailSession();
   return signOut(auth);
 }
 

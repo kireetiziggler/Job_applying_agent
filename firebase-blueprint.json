@@ -262,6 +262,142 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "trigger", "status", "createdAt"]
+    },
+    "DirectJobSearchSession": {
+      "title": "DirectJobSearchSession",
+      "description": "Audit record of a Direct Job Links 24-hour Asia/Kolkata discovery search run.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resumeId": { "type": "string", "maxLength": 128 },
+        "resumeFileName": { "type": "string", "maxLength": 255 },
+        "primaryRole": { "type": "string", "maxLength": 160 },
+        "secondaryRoles": { "type": "array" },
+        "derivedSearchQueries": { "type": "array" },
+        "skills": { "type": "array" },
+        "preferredLocations": { "type": "array" },
+        "windowStartIso": { "type": "string", "maxLength": 64 },
+        "windowEndIso": { "type": "string", "maxLength": 64 },
+        "windowStartIst": { "type": "string", "maxLength": 80 },
+        "windowEndIst": { "type": "string", "maxLength": 80 },
+        "timezone": { "type": "string", "maxLength": 40 },
+        "totalDiscovered": { "type": "number" },
+        "verified24hCount": { "type": "number" },
+        "unverifiedDateCount": { "type": "number" },
+        "olderCount": { "type": "number" },
+        "sourcesSearched": { "type": "array" },
+        "status": { "type": "string", "enum": ["completed", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "primaryRole", "windowStartIso", "windowEndIso", "timezone", "status", "createdAt"]
+    },
+    "DirectJobResult": {
+      "title": "DirectJobResult",
+      "description": "Discovered direct-apply job posting with verified IST freshness, explainable AI match score, and optional publicly listed HR email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "searchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 150 },
+        "workMode": { "type": "string", "maxLength": 40 },
+        "employmentType": { "type": "string", "maxLength": 60 },
+        "salaryRange": { "type": "string", "maxLength": 120 },
+        "experienceRange": { "type": "string", "maxLength": 80 },
+        "sourceId": { "type": "string", "maxLength": 80 },
+        "sourceName": { "type": "string", "maxLength": 120 },
+        "sourceCapability": { "type": "string", "enum": ["official_api", "authorized_partner", "permitted_public_feed", "manual_handoff", "disabled"] },
+        "sourceJobId": { "type": "string", "maxLength": 200 },
+        "originalJobUrl": { "type": "string", "maxLength": 1000 },
+        "directApplicationUrl": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 25000 },
+        "descriptionHash": { "type": "string", "maxLength": 128 },
+        "originalPostedAt": { "type": "string", "maxLength": 64 },
+        "postedAtIst": { "type": "string", "maxLength": 80 },
+        "lastUpdatedAt": { "type": "string", "maxLength": 64 },
+        "freshnessStatus": { "type": "string", "enum": ["verified_24h", "older_than_24h", "unverified_date"] },
+        "isExpired": { "type": "boolean" },
+        "hrEmail": { "type": "string", "maxLength": 254 },
+        "hrEmailVerified": { "type": "boolean" },
+        "hrEmailSource": { "type": "string", "maxLength": 200 },
+        "matchScore": { "type": "number" },
+        "matchedSkills": { "type": "array" },
+        "missingSkills": { "type": "array" },
+        "matchExplanation": { "type": "string", "maxLength": 1000 },
+        "matchReport": { "type": "object" },
+        "saved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "searchId", "title", "company", "sourceId", "originalJobUrl", "directApplicationUrl", "freshnessStatus", "matchScore", "createdAt", "updatedAt"]
+    },
+    "EmailHistoryRecord": {
+      "title": "EmailHistoryRecord",
+      "description": "Append-only audit history of personalized HR outreach emails sent via user Gmail account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "company": { "type": "string", "maxLength": 150 },
+        "jobTitle": { "type": "string", "maxLength": 200 },
+        "recipientEmail": { "type": "string", "maxLength": 254 },
+        "senderEmail": { "type": "string", "maxLength": 254 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "bodyPreview": { "type": "string", "maxLength": 2000 },
+        "attachmentFileName": { "type": "string", "maxLength": 200 },
+        "attachmentIncluded": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["sent", "failed"] },
+        "gmailMessageId": { "type": "string", "maxLength": 200 },
+        "gmailThreadId": { "type": "string", "maxLength": 200 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "sentAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "company", "jobTitle", "recipientEmail", "subject", "status", "createdAt"]
+    },
+    "GmailConnectionMetadata": {
+      "title": "GmailConnectionMetadata",
+      "description": "Non-secret Gmail send connection metadata for the user. Never stores raw OAuth tokens.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "connected": { "type": "boolean" },
+        "gmailAddress": { "type": "string", "maxLength": 254 },
+        "scopeGranted": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["connected", "disconnected", "needs_reconnect"] },
+        "connectedAt": { "type": "string", "maxLength": 64 },
+        "lastVerifiedAt": { "type": "string", "maxLength": 64 },
+        "lastSendAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "connected", "status", "createdAt", "updatedAt"]
+    },
+    "SavedDirectJobRecord": {
+      "title": "SavedDirectJobRecord",
+      "description": "Bookmarked direct-apply job posting saved by the user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "company": { "type": "string", "maxLength": 150 },
+        "location": { "type": "string", "maxLength": 150 },
+        "workMode": { "type": "string", "maxLength": 40 },
+        "salaryRange": { "type": "string", "maxLength": 120 },
+        "experienceRange": { "type": "string", "maxLength": 80 },
+        "directApplicationUrl": { "type": "string", "maxLength": 1000 },
+        "originalJobUrl": { "type": "string", "maxLength": 1000 },
+        "sourceName": { "type": "string", "maxLength": 120 },
+        "hrEmail": { "type": "string", "maxLength": 254 },
+        "matchScore": { "type": "number" },
+        "matchedSkills": { "type": "array" },
+        "freshnessStatus": { "type": "string", "enum": ["verified_24h", "older_than_24h", "unverified_date"] },
+        "postedAtIst": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "jobId", "title", "company", "directApplicationUrl", "matchScore", "freshnessStatus", "createdAt"]
     }
   },
   "firestore": {
@@ -304,6 +440,26 @@
     "/users/{uid}/workerLogs/{logId}": {
       "schema": { "$ref": "#/entities/WorkerLog" },
       "description": "Structured execution logs for worker runs."
+    },
+    "/users/{uid}/directJobSearches/{searchId}": {
+      "schema": { "$ref": "#/entities/DirectJobSearchSession" },
+      "description": "24-hour Asia/Kolkata Direct Job Links discovery search sessions."
+    },
+    "/users/{uid}/directJobResults/{jobId}": {
+      "schema": { "$ref": "#/entities/DirectJobResult" },
+      "description": "Discovered direct-apply job results with freshness verification and AI match scores."
+    },
+    "/users/{uid}/emailHistory/{emailId}": {
+      "schema": { "$ref": "#/entities/EmailHistoryRecord" },
+      "description": "Audit trail of HR outreach emails sent via Gmail API."
+    },
+    "/users/{uid}/gmailConnections/{connectionId}": {
+      "schema": { "$ref": "#/entities/GmailConnectionMetadata" },
+      "description": "Non-secret Gmail connection metadata for the owning user."
+    },
+    "/users/{uid}/savedDirectJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/SavedDirectJobRecord" },
+      "description": "Bookmarked direct-apply job listings."
     }
   }
 }

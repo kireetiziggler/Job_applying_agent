@@ -14,7 +14,10 @@ async function getBearerHeaders(): Promise<Record<string, string>> {
   };
 }
 
-export async function apiJson<T>(url: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function apiJson<T>(
+  url: string,
+  options: { method?: string; body?: unknown; headers?: Record<string, string> } = {}
+): Promise<T> {
   const authHeaders = await getBearerHeaders();
   const targetUrl = resolveApiUrl(url, API_BASE_URL);
 
@@ -25,6 +28,7 @@ export async function apiJson<T>(url: string, options: { method?: string; body?:
       headers: {
         ...authHeaders,
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });

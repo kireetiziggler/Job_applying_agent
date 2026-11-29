@@ -375,6 +375,166 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDirectJobSearch(data, uid) {
+      return data.keys().hasAll(['uid', 'primaryRole', 'windowStartIso', 'windowEndIso', 'timezone', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'resumeId', 'resumeFileName', 'primaryRole', 'secondaryRoles',
+          'derivedSearchQueries', 'skills', 'preferredLocations',
+          'windowStartIso', 'windowEndIso', 'windowStartIst', 'windowEndIst',
+          'timezone', 'totalDiscovered', 'verified24hCount', 'unverifiedDateCount',
+          'olderCount', 'sourcesSearched', 'status', 'createdAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidOptStr(data, 'resumeId', 128)
+        && isValidOptStr(data, 'resumeFileName', 255)
+        && isValidStr(data.primaryRole, 160)
+        && isValidOptStrList(data, 'secondaryRoles', 10)
+        && isValidOptStrList(data, 'derivedSearchQueries', 12)
+        && isValidOptStrList(data, 'skills', 30)
+        && isValidOptStrList(data, 'preferredLocations', 15)
+        && isValidStr(data.windowStartIso, 64)
+        && isValidStr(data.windowEndIso, 64)
+        && isValidOptStr(data, 'windowStartIst', 80)
+        && isValidOptStr(data, 'windowEndIst', 80)
+        && isValidStr(data.timezone, 40)
+        && isValidOptNum(data, 'totalDiscovered', 0, 5000)
+        && isValidOptNum(data, 'verified24hCount', 0, 5000)
+        && isValidOptNum(data, 'unverifiedDateCount', 0, 5000)
+        && isValidOptNum(data, 'olderCount', 0, 5000)
+        && isValidOptStrList(data, 'sourcesSearched', 20)
+        && data.status in ['completed', 'failed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDirectJobResult(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'searchId', 'title', 'company', 'sourceId',
+          'originalJobUrl', 'directApplicationUrl', 'freshnessStatus',
+          'matchScore', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'searchId', 'title', 'company', 'location', 'workMode',
+          'employmentType', 'salaryRange', 'experienceRange', 'sourceId',
+          'sourceName', 'sourceCapability', 'sourceJobId', 'originalJobUrl',
+          'directApplicationUrl', 'description', 'descriptionHash',
+          'originalPostedAt', 'postedAtIst', 'lastUpdatedAt', 'freshnessStatus',
+          'isExpired', 'hrEmail', 'hrEmailVerified', 'hrEmailSource',
+          'matchScore', 'matchedSkills', 'missingSkills', 'matchExplanation',
+          'matchReport', 'saved', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidId(data.searchId)
+        && isValidStr(data.title, 200)
+        && isValidStr(data.company, 150)
+        && isValidOptStr(data, 'location', 150)
+        && isValidOptStr(data, 'workMode', 40)
+        && isValidOptStr(data, 'employmentType', 60)
+        && isValidOptStr(data, 'salaryRange', 120)
+        && isValidOptStr(data, 'experienceRange', 80)
+        && isValidStr(data.sourceId, 80)
+        && isValidOptStr(data, 'sourceName', 120)
+        && (!('sourceCapability' in data) || data.sourceCapability in ['official_api', 'authorized_partner', 'permitted_public_feed', 'manual_handoff', 'disabled'])
+        && isValidOptStr(data, 'sourceJobId', 200)
+        && isValidStr(data.originalJobUrl, 1000)
+        && isValidStr(data.directApplicationUrl, 1000)
+        && isValidOptStr(data, 'description', 25000)
+        && isValidOptStr(data, 'descriptionHash', 128)
+        && isValidOptStr(data, 'originalPostedAt', 64)
+        && isValidOptStr(data, 'postedAtIst', 80)
+        && isValidOptStr(data, 'lastUpdatedAt', 64)
+        && data.freshnessStatus in ['verified_24h', 'older_than_24h', 'unverified_date']
+        && isValidOptBool(data, 'isExpired')
+        && isValidOptStr(data, 'hrEmail', 254)
+        && isValidOptBool(data, 'hrEmailVerified')
+        && isValidOptStr(data, 'hrEmailSource', 200)
+        && data.matchScore is number && data.matchScore >= 0 && data.matchScore <= 100
+        && isValidOptStrList(data, 'matchedSkills', 25)
+        && isValidOptStrList(data, 'missingSkills', 25)
+        && isValidOptStr(data, 'matchExplanation', 1000)
+        && isValidOptMap(data, 'matchReport')
+        && isValidOptBool(data, 'saved')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmailHistory(data, uid) {
+      return data.keys().hasAll(['uid', 'company', 'jobTitle', 'recipientEmail', 'subject', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'jobId', 'company', 'jobTitle', 'recipientEmail', 'senderEmail',
+          'subject', 'bodyPreview', 'attachmentFileName', 'attachmentIncluded',
+          'status', 'gmailMessageId', 'gmailThreadId', 'errorMessage', 'sentAt', 'createdAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidOptStr(data, 'jobId', 128)
+        && isValidStr(data.company, 150)
+        && isValidStr(data.jobTitle, 200)
+        && isValidStr(data.recipientEmail, 254)
+        && isValidOptStr(data, 'senderEmail', 254)
+        && isValidStr(data.subject, 240)
+        && isValidOptStr(data, 'bodyPreview', 2000)
+        && isValidOptStr(data, 'attachmentFileName', 200)
+        && isValidOptBool(data, 'attachmentIncluded')
+        && data.status in ['sent', 'failed']
+        && isValidOptStr(data, 'gmailMessageId', 200)
+        && isValidOptStr(data, 'gmailThreadId', 200)
+        && isValidOptStr(data, 'errorMessage', 1000)
+        && isValidOptStr(data, 'sentAt', 64)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGmailConnection(data, uid) {
+      return data.keys().hasAll(['uid', 'connected', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'connected', 'gmailAddress', 'scopeGranted', 'status',
+          'connectedAt', 'lastVerifiedAt', 'lastSendAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.connected is bool
+        && isValidOptStr(data, 'gmailAddress', 254)
+        && isValidOptStr(data, 'scopeGranted', 200)
+        && data.status in ['connected', 'disconnected', 'needs_reconnect']
+        && isValidOptStr(data, 'connectedAt', 64)
+        && isValidOptStr(data, 'lastVerifiedAt', 64)
+        && isValidOptStr(data, 'lastSendAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedDirectJob(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'jobId', 'title', 'company', 'directApplicationUrl',
+          'matchScore', 'freshnessStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'jobId', 'title', 'company', 'location', 'workMode',
+          'salaryRange', 'experienceRange', 'directApplicationUrl',
+          'originalJobUrl', 'sourceName', 'hrEmail', 'matchScore',
+          'matchedSkills', 'freshnessStatus', 'postedAtIst', 'createdAt'
+        ])
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && isValidStr(data.jobId, 128)
+        && isValidStr(data.title, 200)
+        && isValidStr(data.company, 150)
+        && isValidOptStr(data, 'location', 150)
+        && isValidOptStr(data, 'workMode', 40)
+        && isValidOptStr(data, 'salaryRange', 120)
+        && isValidOptStr(data, 'experienceRange', 80)
+        && isValidStr(data.directApplicationUrl, 1000)
+        && isValidOptStr(data, 'originalJobUrl', 1000)
+        && isValidOptStr(data, 'sourceName', 120)
+        && isValidOptStr(data, 'hrEmail', 254)
+        && data.matchScore is number && data.matchScore >= 0 && data.matchScore <= 100
+        && isValidOptStrList(data, 'matchedSkills', 25)
+        && data.freshnessStatus in ['verified_24h', 'older_than_24h', 'unverified_date']
+        && isValidOptStr(data, 'postedAtIst', 80)
+        && data.createdAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Multi-User Isolated Collections
     // ---------------------------------------------------------
@@ -650,6 +810,100 @@ service cloud.firestore {
           && hasParentUser(uid);
         allow update: if false;
         allow delete: if isValidId(uid) && isValidId(logId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Direct Job Searches Subcollection (append-only search audit)
+      match /directJobSearches/{searchId} {
+        allow get: if isValidId(uid) && isValidId(searchId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(searchId)
+          && isOwner(uid)
+          && isValidDirectJobSearch(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasParentUser(uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(searchId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Direct Job Results Subcollection
+      match /directJobResults/{jobId} {
+        allow get: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(jobId)
+          && isOwner(uid)
+          && isValidDirectJobResult(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(jobId)
+          && isOwner(uid)
+          && isValidDirectJobResult(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().searchId == existing().searchId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Bookmark/unbookmark or update match score/HR email
+            incoming().diff(existing()).affectedKeys().hasOnly(['saved', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'matchScore', 'matchedSkills', 'missingSkills', 'matchExplanation', 'matchReport', 'saved', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Email History Subcollection (append-only outreach audit log)
+      match /emailHistory/{emailId} {
+        allow get: if isValidId(uid) && isValidId(emailId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(emailId)
+          && isOwner(uid)
+          && isValidEmailHistory(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasParentUser(uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(emailId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Gmail Connections Metadata Subcollection (NON-SECRET metadata ONLY; never stores raw OAuth tokens)
+      match /gmailConnections/{connectionId} {
+        allow get: if isValidId(uid) && isValidId(connectionId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(connectionId)
+          && isOwner(uid)
+          && isValidGmailConnection(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid);
+        allow update: if isValidId(uid) && isValidId(connectionId)
+          && isOwner(uid)
+          && isValidGmailConnection(incoming(), uid)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasParentUser(uid)
+          && (
+            // Action: Connect, verify, mark send timestamp, or disconnect Gmail metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'connected', 'gmailAddress', 'scopeGranted', 'status',
+              'connectedAt', 'lastVerifiedAt', 'lastSendAt', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(uid) && isValidId(connectionId) && isOwner(uid) && existing().uid == request.auth.uid;
+      }
+
+      // Saved Direct Jobs Subcollection
+      match /savedDirectJobs/{jobId} {
+        allow get: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
+        allow list: if isOwner(uid) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(jobId)
+          && isOwner(uid)
+          && isValidSavedDirectJob(incoming(), uid)
+          && incoming().createdAt == request.time
+          && hasParentUser(uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(jobId) && isOwner(uid) && existing().uid == request.auth.uid;
       }
     }
   }

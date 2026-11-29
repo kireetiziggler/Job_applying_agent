@@ -383,8 +383,136 @@ export interface WorkerLog {
   createdAt?: unknown;
 }
 
+export type DirectJobFreshnessStatus = 'verified_24h' | 'older_than_24h' | 'unverified_date';
+
+export interface DirectJobConnectorReport {
+  connectorId: string;
+  sourceName: string;
+  status: 'ok' | 'skipped' | 'error';
+  totalFetched: number;
+  verified24hCount: number;
+  unverifiedDateCount: number;
+  note: string;
+}
+
+export interface DirectJobResult {
+  id: string;
+  uid: string;
+  searchId: string;
+  title: string;
+  company: string;
+  location: string;
+  workMode: string;
+  employmentType: string;
+  salaryRange: string;
+  experienceRange: string;
+  sourceId: string;
+  sourceName: string;
+  sourceCapability: ConnectorCapability;
+  sourceJobId: string;
+  originalJobUrl: string;
+  directApplicationUrl: string;
+  description: string;
+  descriptionHash: string;
+  originalPostedAt: string;
+  postedAtIst: string;
+  lastUpdatedAt: string;
+  freshnessStatus: DirectJobFreshnessStatus;
+  isExpired: boolean;
+  hrEmail: string;
+  hrEmailVerified: boolean;
+  hrEmailSource: string;
+  matchScore: number;
+  matchedSkills: string[];
+  missingSkills: string[];
+  matchExplanation: string;
+  matchReport?: MatchReport;
+  saved?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DirectJobSearchSession {
+  id: string;
+  uid: string;
+  resumeId: string;
+  resumeFileName: string;
+  primaryRole: string;
+  secondaryRoles: string[];
+  derivedSearchQueries: string[];
+  skills: string[];
+  preferredLocations: string[];
+  windowStartIso: string;
+  windowEndIso: string;
+  windowStartIst: string;
+  windowEndIst: string;
+  timezone: string;
+  totalDiscovered: number;
+  verified24hCount: number;
+  unverifiedDateCount: number;
+  olderCount: number;
+  sourcesSearched: string[];
+  status: 'completed' | 'failed';
+  createdAt?: unknown;
+}
+
+export interface EmailHistoryRecord {
+  id: string;
+  uid: string;
+  jobId: string;
+  company: string;
+  jobTitle: string;
+  recipientEmail: string;
+  senderEmail: string;
+  subject: string;
+  bodyPreview: string;
+  attachmentFileName: string;
+  attachmentIncluded: boolean;
+  status: 'sent' | 'failed';
+  gmailMessageId: string;
+  gmailThreadId: string;
+  errorMessage: string;
+  sentAt: string;
+  createdAt?: unknown;
+}
+
+export interface GmailConnectionMetadata {
+  uid: string;
+  connected: boolean;
+  gmailAddress: string;
+  scopeGranted: string;
+  status: 'connected' | 'disconnected' | 'needs_reconnect';
+  connectedAt: string;
+  lastVerifiedAt: string;
+  lastSendAt: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SavedDirectJobRecord {
+  id: string;
+  uid: string;
+  jobId: string;
+  title: string;
+  company: string;
+  location: string;
+  workMode: string;
+  salaryRange: string;
+  experienceRange: string;
+  directApplicationUrl: string;
+  originalJobUrl: string;
+  sourceName: string;
+  hrEmail: string;
+  matchScore: number;
+  matchedSkills: string[];
+  freshnessStatus: DirectJobFreshnessStatus;
+  postedAtIst: string;
+  createdAt?: unknown;
+}
+
 export type ScreenId =
   | 'dashboard'
+  | 'direct-jobs'
   | 'profile'
   | 'resume'
   | 'resume-history'

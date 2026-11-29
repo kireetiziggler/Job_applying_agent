@@ -18,8 +18,15 @@ import {
   evaluateJobMatchWithGemini,
   extractResumeWithGemini,
   generateApplicationPackageWithGemini,
+  generateHrOutreachEmailWithGemini,
   suggestQuestionAnswerWithGemini,
 } from '../services/geminiService.ts';
+import {
+  analyzeCandidateForDirectJobs,
+  scoreDirectJobsBatch,
+  searchDirectJobsPast24Hours,
+} from '../services/directJobDiscovery.ts';
+import { sendEmailViaGmailApi } from '../services/gmailService.ts';
 import {
   buildApplicationChecklist,
   evaluateSubmissionEligibility,
@@ -91,7 +98,7 @@ function buildApiHeaders(request: Request, env: CloudflareWorkerEnv): Headers {
     headers.set('Access-Control-Allow-Origin', origin);
     headers.set('Vary', 'Origin');
     headers.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-    headers.set('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+    headers.set('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Gmail-Access-Token');
   }
   return headers;
 }
@@ -257,6 +264,79 @@ const AuthorizedSubmitSchema = z.object({
     )
     .default([]),
   missingFields: z.array(z.string()).default([]),
+});
+
+const DirectAnalyzeSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()).optional(),
+  profile: z.record(z.string(), z.unknown()).default({}),
+  preferences: z.record(z.string(), z.unknown()).default({}),
+});
+
+const DirectSearchSchema = z.object({
+  primaryRole: z.string().min(1).max(160),
+  secondaryRoles: z.array(z.string().max(120)).max(10).default([]),
+  searchQueries: z.array(z.string().max(160)).max(10).default([]),
+  skills: z.array(z.string().max(80)).max(30).default([]),
+  preferredLocations: z.array(z.string().max(80)).max(15).default([]),
+  includeSandbox: z.boolean().default(true),
+});
+
+const DirectScoreSchema = z.object({
+  jobs: z
+    .array(
+      z.object({
+        sourceJobId: z.string().min(1).max(200),
+        title: z.string().min(1).max(200),
+        company: z.string().min(1).max(150),
+        location: z.string().max(150).default('India'),
+        workMode: z.string().max(50).default('Hybrid'),
+        salaryRange: z.string().max(120).default('Not disclosed'),
+        experienceRange: z.string().max(80).default('Not specified'),
+        description: z.string().min(5).max(25000),
+        descriptionHash: z.string().min(4).max(128),
+      })
+    )
+    .max(50),
+  profile: z.record(z.string(), z.unknown()).default({}),
+  preferences: z.record(z.string(), z.unknown()).default({}),
+  resumeData: z.record(z.string(), z.unknown()).optional(),
+  primaryRole: z.string().max(160).default(''),
+  secondaryRoles: z.array(z.string().max(120)).max(10).default([]),
+});
+
+const GenerateHrEmailSchema = z.object({
+  job: z.object({
+    title: z.string().min(1).max(200),
+    company: z.string().min(1).max(150),
+    location: z.string().max(150).default('India'),
+    description: z.string().min(5).max(20000),
+    matchedSkills: z.array(z.string().max(80)).max(20).default([]),
+  }),
+  candidate: z.object({
+    fullName: z.string().min(1).max(150),
+    email: z.string().max(254).default(''),
+    phone: z.string().max(30).optional(),
+    currentDesignation: z.string().max(150).optional(),
+    totalExperienceYears: z.number().min(0).max(60).nullable().optional(),
+    currentLocation: z.string().max(120).optional(),
+    skills: z.array(z.string().max(80)).max(30).optional(),
+    relevantHighlights: z.array(z.string().max(300)).max(8).optional(),
+    linkedinUrl: z.string().max(500).optional(),
+  }),
+  tone: z.enum(['concise', 'warm', 'direct']).optional(),
+});
+
+const GmailSendSchema = z.object({
+  to: z.string().min(5).max(254),
+  subject: z.string().min(2).max(240),
+  body: z.string().min(15).max(15000),
+  attachment: z
+    .object({
+      fileName: z.string().min(1).max(180),
+      mimeType: z.string().min(1).max(80),
+      contentBase64: z.string().min(10),
+    })
+    .optional(),
 });
 
 async function handleApiRequest(request: Request, env: CloudflareWorkerEnv): Promise<Response> {
@@ -756,6 +836,107 @@ async function handleApiRequest(request: Request, env: CloudflareWorkerEnv): Pro
       });
 
       return jsonResponse(request, env, output);
+    }
+
+    // 8. Direct Job Links with Ready Content (24h IST Discovery + HR Email + Gmail Send)
+    if (pathname === '/api/direct-jobs/analyze-profile' && method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse(request, env, { error: 'Invalid JSON request body.' }, 400);
+      const parsed = DirectAnalyzeSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse(request, env, { error: 'Invalid candidate profile payload for role analysis.' }, 400);
+      }
+      const result = await analyzeCandidateForDirectJobs({
+        resumeData: parsed.data.resumeData as Partial<ExtractedResumeData> | undefined,
+        profile: parsed.data.profile as Partial<UserProfile>,
+        preferences: parsed.data.preferences as Partial<JobPreferences>,
+        apiKey: geminiApiKey,
+      });
+      return jsonResponse(request, env, result);
+    }
+
+    if (pathname === '/api/direct-jobs/search-postings' && method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse(request, env, { error: 'Invalid JSON request body.' }, 400);
+      const parsed = DirectSearchSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse(request, env, { error: 'Invalid direct job search parameters.' }, 400);
+      }
+      const result = await searchDirectJobsPast24Hours(parsed.data);
+      return jsonResponse(request, env, result);
+    }
+
+    if (pathname === '/api/direct-jobs/score-matches' && method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse(request, env, { error: 'Invalid JSON request body.' }, 400);
+      const parsed = DirectScoreSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse(request, env, { error: 'Invalid job match scoring payload.' }, 400);
+      }
+      const result = await scoreDirectJobsBatch({
+        jobs: parsed.data.jobs,
+        profile: parsed.data.profile as Partial<UserProfile>,
+        preferences: parsed.data.preferences as Partial<JobPreferences>,
+        resumeData: parsed.data.resumeData as Partial<ExtractedResumeData> | undefined,
+        primaryRole: parsed.data.primaryRole,
+        secondaryRoles: parsed.data.secondaryRoles,
+        apiKey: geminiApiKey,
+      });
+      return jsonResponse(request, env, result);
+    }
+
+    if (pathname === '/api/direct-jobs/generate-email' && method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse(request, env, { error: 'Invalid JSON request body.' }, 400);
+      const parsed = GenerateHrEmailSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse(request, env, { error: 'Invalid HR email generation request.' }, 400);
+      }
+      const draft = await generateHrOutreachEmailWithGemini({
+        ...parsed.data,
+        apiKey: geminiApiKey,
+      });
+      return jsonResponse(request, env, draft);
+    }
+
+    if (pathname === '/api/gmail/send' && method === 'POST') {
+      const body = await parseJsonBody(request);
+      if (!body) return jsonResponse(request, env, { error: 'Invalid JSON request body.' }, 400);
+      const parsed = GmailSendSchema.safeParse(body);
+      if (!parsed.success) {
+        return jsonResponse(
+          request,
+          env,
+          { error: 'Invalid email payload. Check recipient, subject, and message body.' },
+          400
+        );
+      }
+      const gmailToken = (request.headers.get('x-gmail-access-token') || '').trim();
+      const result = await sendEmailViaGmailApi({
+        accessToken: gmailToken,
+        to: parsed.data.to,
+        subject: parsed.data.subject,
+        body: parsed.data.body,
+        attachment: parsed.data.attachment,
+      });
+      if (!result.sent) {
+        return jsonResponse(
+          request,
+          env,
+          {
+            sent: false,
+            error: result.error || 'Failed to send email via Gmail.',
+            reconnectRequired: Boolean(result.reconnectRequired),
+          },
+          result.httpStatus || 500
+        );
+      }
+      return jsonResponse(request, env, {
+        sent: true,
+        messageId: result.messageId,
+        threadId: result.threadId,
+        sentAt: result.sentAt,
+      });
     }
 
     return jsonResponse(request, env, { error: 'API endpoint not found.' }, 404);

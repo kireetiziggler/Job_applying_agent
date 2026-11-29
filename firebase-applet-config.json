@@ -1,12 +1,11 @@
 {
-  "projectId": "double-bedrock-zbpf3",
-  "appId": "1:125641014100:web:5b390dd4b14596c6cde6c1",
-  "apiKey": "AIzaSyD2tDsNaztxJMukLvOdDC0CfTaaC8LXNKU",
-  "authDomain": "double-bedrock-zbpf3.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-dbe847e5-6040-458b-a1fb-3ac11a312064",
-  "storageBucket": "double-bedrock-zbpf3.firebasestorage.app",
-  "messagingSenderId": "125641014100",
+  "projectId": "gen-lang-client-0223909419",
+  "appId": "1:608895619266:web:7d47fc4a4dabd985baeb5b",
+  "apiKey": "AIzaSyBw6h9wpk-EQH4xn1TSoPQZtm2PzpJo3ag",
+  "authDomain": "gen-lang-client-0223909419.firebaseapp.com",
+  "storageBucket": "gen-lang-client-0223909419.firebasestorage.app",
+  "messagingSenderId": "608895619266",
   "measurementId": "",
-  "oAuthClientId": "125641014100-6qp76feihbl8rvbk27ns82gfnb9jbf4g.apps.googleusercontent.com",
+  "oAuthClientId": "608895619266-f353r328mbk44l58tdsaotk9vodb1go6.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

@@ -21,6 +21,7 @@ import {
   Menu,
   X,
   Loader2,
+  Send,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { AppProvider, useApp } from './context/AppContext.tsx';
@@ -28,6 +29,7 @@ import { signOutUser } from './lib/firebase.ts';
 import { LoginScreen } from './components/LoginScreen.tsx';
 import { OnboardingWizard } from './components/OnboardingWizard.tsx';
 import { DashboardScreen } from './components/DashboardScreen.tsx';
+import { DirectJobLinksScreen } from './components/DirectJobLinksScreen.tsx';
 import {
   MyProfileScreen,
   MyResumeScreen,
@@ -65,6 +67,7 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Overview',
     items: [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { id: 'direct-jobs', label: 'Direct Job Links', icon: Send },
       { id: 'notifications', label: 'Notifications', icon: Bell },
     ],
   },
@@ -100,6 +103,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 const SCREEN_TITLES: Record<ScreenId, string> = {
   dashboard: 'Dashboard',
+  'direct-jobs': 'Direct Job Links with Ready Content',
   notifications: 'Notifications',
   'job-discovery': 'Job Discovery',
   'recommended-jobs': 'Recommended Jobs',
@@ -207,6 +211,8 @@ function WorkspaceShell() {
     switch (activeScreen) {
       case 'dashboard':
         return <DashboardScreen />;
+      case 'direct-jobs':
+        return <DirectJobLinksScreen />;
       case 'profile':
         return <MyProfileScreen />;
       case 'resume':
@@ -403,10 +409,41 @@ function WorkspaceShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1320px] w-full mx-auto">
+        <main className="flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8 max-w-[1320px] w-full mx-auto">
           {renderScreen()}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar (4 Thumb-Zone Tabs, <=15% total sticky chrome with header) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 grid grid-cols-4"
+      >
+        {[
+          { id: 'dashboard' as ScreenId, label: 'Home', icon: LayoutDashboard },
+          { id: 'direct-jobs' as ScreenId, label: 'Direct Jobs', icon: Send },
+          { id: 'application-tracker' as ScreenId, label: 'Applied', icon: ClipboardList },
+          { id: 'resume' as ScreenId, label: 'Resume', icon: FileText },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeScreen === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => navigate(tab.id)}
+              className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
+                active
+                  ? 'text-blue-600 dark:text-blue-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <ToastStack toasts={toasts} dismiss={dismissToast} />
     </div>
@@ -422,7 +459,7 @@ function ToastStack({
 }) {
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-[calc(100vw-2rem)]">
+    <div className="fixed bottom-20 lg:bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-[calc(100vw-2rem)]">
       {toasts.map((t) => (
         <div
           key={t.id}

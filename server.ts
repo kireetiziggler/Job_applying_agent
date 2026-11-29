@@ -26,8 +26,15 @@ import {
   evaluateJobMatchWithGemini,
   extractResumeWithGemini,
   generateApplicationPackageWithGemini,
+  generateHrOutreachEmailWithGemini,
   suggestQuestionAnswerWithGemini,
 } from './services/geminiService.ts';
+import {
+  analyzeCandidateForDirectJobs,
+  scoreDirectJobsBatch,
+  searchDirectJobsPast24Hours,
+} from './services/directJobDiscovery.ts';
+import { sendEmailViaGmailApi } from './services/gmailService.ts';
 import {
   buildApplicationChecklist,
   evaluateSubmissionEligibility,
@@ -41,7 +48,7 @@ const RUNTIME_WORKER_SECRET =
   process.env.WORKER_SHARED_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '12mb' }));
 
 // Security headers (iframe-safe for AI Studio preview & Google OAuth popups)
 app.use((_req, res, next) => {
@@ -87,7 +94,7 @@ app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type,X-Gmail-Access-Token');
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -770,6 +777,189 @@ app.post('/api/worker/cron', async (req, res) => {
     ...summary,
     timestamp: new Date().toISOString(),
   });
+});
+
+// ---------------------------------------------------------------------------
+// 8. Direct Job Links with Ready Content (24h IST Discovery + HR Email + Gmail Send)
+// ---------------------------------------------------------------------------
+
+const DirectAnalyzeSchema = z.object({
+  resumeData: z.record(z.string(), z.unknown()).optional(),
+  profile: z.record(z.string(), z.unknown()).default({}),
+  preferences: z.record(z.string(), z.unknown()).default({}),
+});
+
+app.post('/api/direct-jobs/analyze-profile', requireFirebaseAuth, aiLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const parsed = DirectAnalyzeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid candidate profile payload for role analysis.' });
+      return;
+    }
+    const result = await analyzeCandidateForDirectJobs({
+      resumeData: parsed.data.resumeData as Partial<import('./shared/types.ts').ExtractedResumeData> | undefined,
+      profile: parsed.data.profile as Partial<import('./shared/types.ts').UserProfile>,
+      preferences: parsed.data.preferences as Partial<import('./shared/types.ts').JobPreferences>,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to analyze resume roles.' });
+  }
+});
+
+const DirectSearchSchema = z.object({
+  primaryRole: z.string().min(1).max(160),
+  secondaryRoles: z.array(z.string().max(120)).max(10).default([]),
+  searchQueries: z.array(z.string().max(160)).max(10).default([]),
+  skills: z.array(z.string().max(80)).max(30).default([]),
+  preferredLocations: z.array(z.string().max(80)).max(15).default([]),
+  includeSandbox: z.boolean().default(true),
+});
+
+app.post('/api/direct-jobs/search-postings', requireFirebaseAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const parsed = DirectSearchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid direct job search parameters.' });
+      return;
+    }
+    const result = await searchDirectJobsPast24Hours(parsed.data);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Direct job search failed.' });
+  }
+});
+
+const DirectScoreSchema = z.object({
+  jobs: z
+    .array(
+      z.object({
+        sourceJobId: z.string().min(1).max(200),
+        title: z.string().min(1).max(200),
+        company: z.string().min(1).max(150),
+        location: z.string().max(150).default('India'),
+        workMode: z.string().max(50).default('Hybrid'),
+        salaryRange: z.string().max(120).default('Not disclosed'),
+        experienceRange: z.string().max(80).default('Not specified'),
+        description: z.string().min(5).max(25000),
+        descriptionHash: z.string().min(4).max(128),
+      })
+    )
+    .max(50),
+  profile: z.record(z.string(), z.unknown()).default({}),
+  preferences: z.record(z.string(), z.unknown()).default({}),
+  resumeData: z.record(z.string(), z.unknown()).optional(),
+  primaryRole: z.string().max(160).default(''),
+  secondaryRoles: z.array(z.string().max(120)).max(10).default([]),
+});
+
+app.post('/api/direct-jobs/score-matches', requireFirebaseAuth, aiLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const parsed = DirectScoreSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid job match scoring payload.' });
+      return;
+    }
+    const result = await scoreDirectJobsBatch({
+      jobs: parsed.data.jobs,
+      profile: parsed.data.profile as Partial<import('./shared/types.ts').UserProfile>,
+      preferences: parsed.data.preferences as Partial<import('./shared/types.ts').JobPreferences>,
+      resumeData: parsed.data.resumeData as Partial<import('./shared/types.ts').ExtractedResumeData> | undefined,
+      primaryRole: parsed.data.primaryRole,
+      secondaryRoles: parsed.data.secondaryRoles,
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Match scoring failed.' });
+  }
+});
+
+const GenerateHrEmailSchema = z.object({
+  job: z.object({
+    title: z.string().min(1).max(200),
+    company: z.string().min(1).max(150),
+    location: z.string().max(150).default('India'),
+    description: z.string().min(5).max(20000),
+    matchedSkills: z.array(z.string().max(80)).max(20).default([]),
+  }),
+  candidate: z.object({
+    fullName: z.string().min(1).max(150),
+    email: z.string().max(254).default(''),
+    phone: z.string().max(30).optional(),
+    currentDesignation: z.string().max(150).optional(),
+    totalExperienceYears: z.number().min(0).max(60).nullable().optional(),
+    currentLocation: z.string().max(120).optional(),
+    skills: z.array(z.string().max(80)).max(30).optional(),
+    relevantHighlights: z.array(z.string().max(300)).max(8).optional(),
+    linkedinUrl: z.string().max(500).optional(),
+  }),
+  tone: z.enum(['concise', 'warm', 'direct']).optional(),
+});
+
+app.post('/api/direct-jobs/generate-email', requireFirebaseAuth, aiLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const parsed = GenerateHrEmailSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid HR email generation request.' });
+      return;
+    }
+    const draft = await generateHrOutreachEmailWithGemini(parsed.data);
+    res.json(draft);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to generate HR email.' });
+  }
+});
+
+const GmailSendSchema = z.object({
+  to: z.string().min(5).max(254),
+  subject: z.string().min(2).max(240),
+  body: z.string().min(15).max(15000),
+  attachment: z
+    .object({
+      fileName: z.string().min(1).max(180),
+      mimeType: z.string().min(1).max(80),
+      contentBase64: z.string().min(10),
+    })
+    .optional(),
+});
+
+app.post('/api/gmail/send', requireFirebaseAuth, aiLimiter, async (req: AuthenticatedRequest, res) => {
+  try {
+    const parsed = GmailSendSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid email payload. Check recipient, subject, and message body.' });
+      return;
+    }
+    const gmailToken = typeof req.headers['x-gmail-access-token'] === 'string'
+      ? req.headers['x-gmail-access-token'].trim()
+      : '';
+    const result = await sendEmailViaGmailApi({
+      accessToken: gmailToken,
+      to: parsed.data.to,
+      subject: parsed.data.subject,
+      body: parsed.data.body,
+      attachment: parsed.data.attachment,
+    });
+    if (!result.sent) {
+      res.status(result.httpStatus || 500).json({
+        sent: false,
+        error: result.error || 'Failed to send email via Gmail.',
+        reconnectRequired: Boolean(result.reconnectRequired),
+      });
+      return;
+    }
+    res.json({
+      sent: true,
+      messageId: result.messageId,
+      threadId: result.threadId,
+      sentAt: result.sentAt,
+    });
+  } catch (error) {
+    res.status(500).json({
+      sent: false,
+      error: error instanceof Error ? error.message : 'Unexpected Gmail send failure.',
+    });
+  }
 });
 
 // Catch-all JSON 404 for unknown /api routes

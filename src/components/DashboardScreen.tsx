@@ -9,6 +9,9 @@ import {
   CheckCircle2,
   Loader2,
   FileWarning,
+  ArrowRight,
+  Mail,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { ApplicationAnalyticsCharts } from './ApplicationAnalyticsCharts.tsx';
@@ -79,6 +82,8 @@ export function DashboardScreen() {
     applications,
     workerSettings,
     workerLogs,
+    directJobResults,
+    emailHistory,
     systemStatus,
     setActiveScreen,
     setSelectedApplicationId,
@@ -89,6 +94,14 @@ export function DashboardScreen() {
     handlePauseApplying,
     handleRunNow,
   } = useApp();
+
+  const directJobs24hCount = useMemo(() => {
+    return directJobResults.filter((j) => j.freshnessStatus === 'verified_24h').length;
+  }, [directJobResults]);
+
+  const sentHrEmailsCount = useMemo(() => {
+    return emailHistory.filter((e) => e.status === 'sent').length;
+  }, [emailHistory]);
 
   const resumeCompletionPct = useMemo(() => {
     let score = 0;
@@ -169,6 +182,102 @@ export function DashboardScreen() {
           </span>
         </div>
       </div>
+
+      {/* Prominent Homepage Feature Card: Direct Job Links with Ready Content */}
+      <section className="bg-white dark:bg-slate-900 border border-blue-200/80 dark:border-blue-900/70 rounded-2xl p-6 sm:p-7 overflow-hidden">
+        <div className="grid lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-8 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-blue-700 dark:text-blue-400 font-medium">
+              <span>Past 24 Hours · Asia/Kolkata (IST)</span>
+              {directJobs24hCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                    {directJobs24hCount} new matching {directJobs24hCount === 1 ? 'opportunity' : 'opportunities'}
+                  </span>
+                </>
+              )}
+              {sentHrEmailsCount > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {sentHrEmailsCount} HR {sentHrEmailsCount === 1 ? 'email' : 'emails'} sent
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Direct Job Links with Ready Content
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+                Discover the latest jobs matching your resume, get direct application links, and send personalised emails to HR in seconds.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <ExternalLink className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Original company & ATS apply links</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>AI-drafted HR email + attached PDF resume via Gmail</span>
+              </span>
+            </div>
+
+            <div className="pt-1 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveScreen('direct-jobs')}
+                className="min-h-[46px] px-5 py-2.5 inline-flex items-center gap-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Discover Jobs</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Upload a new resume or reuse your ApplyPilot AI profile resume.
+              </span>
+            </div>
+          </div>
+
+          {/* Crisp Editorial Vector Illustration (Zero External Asset Dependency) */}
+          <div className="lg:col-span-4 flex justify-center lg:justify-end">
+            <div className="w-full max-w-[280px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 space-y-3">
+              <svg
+                viewBox="0 0 240 124"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-full h-auto"
+                aria-hidden="true"
+              >
+                <rect x="2" y="2" width="236" height="120" rx="12" className="fill-white dark:fill-slate-900 stroke-slate-200 dark:stroke-slate-800" strokeWidth="1.5" />
+                <rect x="16" y="16" width="96" height="10" rx="3" className="fill-blue-600/85" />
+                <rect x="16" y="34" width="132" height="7" rx="3" className="fill-slate-300 dark:fill-slate-700" />
+                <rect x="176" y="16" width="48" height="24" rx="6" className="fill-emerald-500/15 stroke-emerald-600/50" strokeWidth="1" />
+                <text x="200" y="32" textAnchor="middle" className="fill-emerald-700 dark:fill-emerald-400 text-[11px] font-mono font-bold">
+                  92%
+                </text>
+                <line x1="16" y1="54" x2="224" y2="54" className="stroke-slate-200 dark:stroke-slate-800" strokeWidth="1" />
+                <rect x="16" y="66" width="98" height="24" rx="6" className="fill-blue-600" />
+                <text x="65" y="82" textAnchor="middle" className="fill-white text-[10px] font-semibold">
+                  Apply Directly ↗
+                </text>
+                <rect x="122" y="66" width="102" height="24" rx="6" className="fill-slate-100 dark:fill-slate-800 stroke-slate-300 dark:stroke-slate-700" strokeWidth="1" />
+                <text x="173" y="82" textAnchor="middle" className="fill-slate-800 dark:fill-slate-200 text-[10px] font-semibold">
+                  Email HR + PDF
+                </text>
+                <rect x="16" y="100" width="208" height="8" rx="3" className="fill-slate-100 dark:fill-slate-800" />
+              </svg>
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                <span>24h Verified Links</span>
+                <span>Gmail Send Ready</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Prominent Automation Status & STOP APPLYING Control Panel */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">

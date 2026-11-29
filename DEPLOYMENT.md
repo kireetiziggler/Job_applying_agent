@@ -88,4 +88,18 @@ ApplyPilot AI includes a built-in Cloudflare Worker backend (`wrangler.jsonc` + 
 4. **Optional separate Cloud Run backend**:
    - If you prefer running `server.ts` + Cloud Run Jobs for continuous unattended background scheduling, deploy Step 4–5 above and optionally set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in Cloudflare build variables.
 
+---
 
+## Direct Job Links with Ready Content — Gmail Send OAuth Setup
+
+ApplyPilot AI uses strictly the minimum Gmail send scope (`https://www.googleapis.com/auth/gmail.send`) via client-side Firebase Google Auth popup. Access tokens are held only in browser memory and are never written to `localStorage`, `sessionStorage`, or Firestore.
+
+1. **Enable Gmail API**: Ensure the **Gmail API** is enabled in your Google Cloud project (`gen-lang-client-0223909419`).
+2. **OAuth Consent Screen & Test Users**:
+   - In Google Cloud Console → **APIs & Services → OAuth consent screen**, verify `https://www.googleapis.com/auth/gmail.send` is listed under scopes.
+   - While in **Testing** publishing status, add any Google accounts you want to test sending from under **Test users** (or submit for Google OAuth verification before opening to general public users).
+3. **Authorized Domains**:
+   - Confirm both your local/AI Studio preview hostname and your Cloudflare Workers hostname are listed under Firebase Console → **Authentication → Settings → Authorized domains**.
+4. **Honest Production Readiness Checklist**:
+   - **Included & Verified**: Dual backend routes (`/api/direct-jobs/*`, `/api/gmail/send`) in Express + Cloudflare Worker, `Asia/Kolkata` 24-hour freshness verification, zero-guess public HR email extraction, real PDF resume attachment + preview, mandatory in-app send confirmation, hardened Firestore rules deployed, and automated Vitest suite.
+   - **Requires Your Environment Configuration**: Adding your own `GEMINI_API_KEY` secret in Cloudflare Workers / Cloud Run, authorizing your production domain in Firebase Auth, and approving the Gmail send permission popup when sending your first HR email.

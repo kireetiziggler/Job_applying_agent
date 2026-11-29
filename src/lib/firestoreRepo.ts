@@ -18,11 +18,16 @@ import { DEFAULT_FAQ_QUESTIONS, DEFAULT_NOTIFICATION_PREFS } from '../../shared/
 import type {
   ApplicationRecord,
   AutomationState,
+  DirectJobResult,
+  DirectJobSearchSession,
+  EmailHistoryRecord,
+  GmailConnectionMetadata,
   JobPreferences,
   NotificationItem,
   NotificationType,
   QuestionBankItem,
   ResumeRecord,
+  SavedDirectJobRecord,
   SavedJob,
   UserAccount,
   UserProfile,
@@ -870,7 +875,233 @@ export async function appendWorkerLog(
 }
 
 // ---------------------------------------------------------------------------
-// 9. Personal Data Export & Full Account Deletion (Multi-User Privacy)
+// 9. Direct Job Links with Ready Content (Searches, Results, Saved, Email History, Gmail Metadata)
+// ---------------------------------------------------------------------------
+
+export async function createDirectJobSearchSession(
+  uid: string,
+  session: Omit<DirectJobSearchSession, 'id' | 'uid' | 'createdAt'>
+): Promise<string> {
+  const id = sanitizeId(`dsearch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `users/${uid}/directJobSearches/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'directJobSearches', id), {
+      uid,
+      resumeId: clampStr(session.resumeId, 128),
+      resumeFileName: clampStr(session.resumeFileName, 255),
+      primaryRole: clampStr(session.primaryRole || 'Role Search', 160),
+      secondaryRoles: clampList(session.secondaryRoles, 10, 120),
+      derivedSearchQueries: clampList(session.derivedSearchQueries, 12, 160),
+      skills: clampList(session.skills, 30, 80),
+      preferredLocations: clampList(session.preferredLocations, 15, 80),
+      windowStartIso: clampStr(session.windowStartIso, 64),
+      windowEndIso: clampStr(session.windowEndIso, 64),
+      windowStartIst: clampStr(session.windowStartIst, 80),
+      windowEndIst: clampStr(session.windowEndIst, 80),
+      timezone: clampStr(session.timezone || 'Asia/Kolkata', 40),
+      totalDiscovered: clampNum(session.totalDiscovered, 0, 0, 5000),
+      verified24hCount: clampNum(session.verified24hCount, 0, 0, 5000),
+      unverifiedDateCount: clampNum(session.unverifiedDateCount, 0, 0, 5000),
+      olderCount: clampNum(session.olderCount, 0, 0, 5000),
+      sourcesSearched: clampList(session.sourcesSearched, 20, 120),
+      status: session.status,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function persistDirectJobResultsBatch(
+  uid: string,
+  searchId: string,
+  jobs: Array<Omit<DirectJobResult, 'id' | 'uid' | 'searchId' | 'createdAt' | 'updatedAt'>>
+): Promise<string[]> {
+  const safeSearchId = sanitizeId(searchId);
+  const createdIds: string[] = [];
+  const batch = writeBatch(db);
+  const limited = jobs.slice(0, 40);
+
+  for (let i = 0; i < limited.length; i++) {
+    const job = limited[i];
+    const id = sanitizeId(`djob_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`);
+    createdIds.push(id);
+    const payload: Record<string, unknown> = {
+      uid,
+      searchId: safeSearchId,
+      title: clampStr(job.title, 200),
+      company: clampStr(job.company, 150),
+      location: clampStr(job.location, 150),
+      workMode: clampStr(job.workMode, 40),
+      employmentType: clampStr(job.employmentType, 60),
+      salaryRange: clampStr(job.salaryRange || 'Not disclosed', 120),
+      experienceRange: clampStr(job.experienceRange || 'Not specified', 80),
+      sourceId: clampStr(job.sourceId, 80),
+      sourceName: clampStr(job.sourceName, 120),
+      sourceCapability: job.sourceCapability,
+      sourceJobId: clampStr(job.sourceJobId, 200),
+      originalJobUrl: clampStr(job.originalJobUrl, 1000),
+      directApplicationUrl: clampStr(job.directApplicationUrl, 1000),
+      description: clampStr(job.description, 25000),
+      descriptionHash: clampStr(job.descriptionHash, 128),
+      originalPostedAt: clampStr(job.originalPostedAt, 64),
+      postedAtIst: clampStr(job.postedAtIst, 80),
+      lastUpdatedAt: clampStr(job.lastUpdatedAt, 64),
+      freshnessStatus: job.freshnessStatus,
+      isExpired: Boolean(job.isExpired),
+      hrEmail: clampStr(job.hrEmail, 254),
+      hrEmailVerified: Boolean(job.hrEmailVerified),
+      hrEmailSource: clampStr(job.hrEmailSource, 200),
+      matchScore: clampNum(job.matchScore, 0, 0, 100),
+      matchedSkills: clampList(job.matchedSkills, 25, 100),
+      missingSkills: clampList(job.missingSkills, 25, 100),
+      matchExplanation: clampStr(job.matchExplanation, 1000),
+      saved: Boolean(job.saved),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (job.matchReport) payload.matchReport = job.matchReport;
+    batch.set(doc(db, 'users', uid, 'directJobResults', id), payload);
+  }
+
+  try {
+    if (limited.length > 0) {
+      await batch.commit();
+    }
+    return createdIds;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/directJobResults`);
+  }
+}
+
+export async function toggleSaveDirectJob(
+  uid: string,
+  job: DirectJobResult,
+  currentlySavedDocId?: string
+): Promise<boolean> {
+  try {
+    if (currentlySavedDocId) {
+      await deleteDoc(doc(db, 'users', uid, 'savedDirectJobs', currentlySavedDocId));
+      if (job.id && !job.id.startsWith('tmp_')) {
+        await updateDoc(doc(db, 'users', uid, 'directJobResults', job.id), {
+          saved: false,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+      return false;
+    }
+
+    const saveId = sanitizeId(`sdj_${job.sourceJobId || job.id || Date.now()}`);
+    await setDoc(doc(db, 'users', uid, 'savedDirectJobs', saveId), {
+      uid,
+      jobId: clampStr(job.id || job.sourceJobId, 128),
+      title: clampStr(job.title, 200),
+      company: clampStr(job.company, 150),
+      location: clampStr(job.location, 150),
+      workMode: clampStr(job.workMode, 40),
+      salaryRange: clampStr(job.salaryRange || 'Not disclosed', 120),
+      experienceRange: clampStr(job.experienceRange || 'Not specified', 80),
+      directApplicationUrl: clampStr(job.directApplicationUrl, 1000),
+      originalJobUrl: clampStr(job.originalJobUrl, 1000),
+      sourceName: clampStr(job.sourceName, 120),
+      hrEmail: clampStr(job.hrEmail, 254),
+      matchScore: clampNum(job.matchScore, 0, 0, 100),
+      matchedSkills: clampList(job.matchedSkills, 25, 100),
+      freshnessStatus: job.freshnessStatus,
+      postedAtIst: clampStr(job.postedAtIst, 80),
+      createdAt: serverTimestamp(),
+    });
+
+    if (job.id && !job.id.startsWith('tmp_')) {
+      await updateDoc(doc(db, 'users', uid, 'directJobResults', job.id), {
+        saved: true,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${uid}/savedDirectJobs`);
+  }
+}
+
+export async function removeSavedDirectJob(uid: string, savedDocId: string): Promise<void> {
+  const path = `users/${uid}/savedDirectJobs/${savedDocId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'savedDirectJobs', savedDocId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function recordHrEmailHistory(
+  uid: string,
+  entry: Omit<EmailHistoryRecord, 'id' | 'uid' | 'createdAt'>
+): Promise<string> {
+  const id = sanitizeId(`mail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `users/${uid}/emailHistory/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'emailHistory', id), {
+      uid,
+      jobId: clampStr(entry.jobId, 128),
+      company: clampStr(entry.company, 150),
+      jobTitle: clampStr(entry.jobTitle, 200),
+      recipientEmail: clampStr(entry.recipientEmail, 254),
+      senderEmail: clampStr(entry.senderEmail, 254),
+      subject: clampStr(entry.subject, 240),
+      bodyPreview: clampStr(entry.bodyPreview, 2000),
+      attachmentFileName: clampStr(entry.attachmentFileName, 200),
+      attachmentIncluded: Boolean(entry.attachmentIncluded),
+      status: entry.status,
+      gmailMessageId: clampStr(entry.gmailMessageId, 200),
+      gmailThreadId: clampStr(entry.gmailThreadId, 200),
+      errorMessage: clampStr(entry.errorMessage, 1000),
+      sentAt: clampStr(entry.sentAt, 64),
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function saveGmailConnectionMetadata(
+  uid: string,
+  data: Partial<Omit<GmailConnectionMetadata, 'uid' | 'createdAt' | 'updatedAt'>> & {
+    connected: boolean;
+    status: GmailConnectionMetadata['status'];
+  }
+): Promise<void> {
+  const path = `users/${uid}/gmailConnections/default`;
+  const refDoc = doc(db, 'users', uid, 'gmailConnections', 'default');
+  try {
+    // Use owner-scoped list check instead of getDoc on potentially non-existent doc
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'gmailConnections'), where('uid', '==', uid))
+    );
+    const hasDefault = existingSnap.docs.some((d) => d.id === 'default');
+    const payload = {
+      connected: Boolean(data.connected),
+      gmailAddress: clampStr(data.gmailAddress, 254),
+      scopeGranted: clampStr(data.scopeGranted, 200),
+      status: data.status,
+      connectedAt: clampStr(data.connectedAt, 64),
+      lastVerifiedAt: clampStr(data.lastVerifiedAt, 64),
+      lastSendAt: clampStr(data.lastSendAt, 64),
+      updatedAt: serverTimestamp(),
+    };
+    if (hasDefault) {
+      await updateDoc(refDoc, payload);
+    } else {
+      await setDoc(refDoc, { uid, ...payload, createdAt: serverTimestamp() });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 10. Personal Data Export & Full Account Deletion (Multi-User Privacy)
 // ---------------------------------------------------------------------------
 
 const SUBCOLLECTIONS = [
@@ -883,6 +1114,11 @@ const SUBCOLLECTIONS = [
   'workerSettings',
   'notifications',
   'workerLogs',
+  'directJobSearches',
+  'directJobResults',
+  'emailHistory',
+  'gmailConnections',
+  'savedDirectJobs',
 ] as const;
 
 export async function exportAllUserData(uid: string): Promise<Record<string, unknown>> {
