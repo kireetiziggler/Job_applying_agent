@@ -434,7 +434,7 @@ describe('ApplyPilot AI — Compliance, STOP APPLYING & Idempotency Tests', () =
     ).rejects.toThrow(/VITE_API_BASE_URL/);
   });
 
-  it('Prevents NaN/undefined/Infinity values from reaching Firestore via clampNum and ships Cloudflare _headers/_redirects', async () => {
+  it('Prevents NaN/undefined/Infinity values from reaching Firestore via clampNum and ships valid Cloudflare _headers without looping _redirects', async () => {
     const { clampNum } = await import('../shared/sanitize.ts');
 
     expect(clampNum(undefined, 75, 0, 100)).toBe(75);
@@ -445,9 +445,8 @@ describe('ApplyPilot AI — Compliance, STOP APPLYING & Idempotency Tests', () =
     expect(clampNum(140, 75, 0, 100)).toBe(100);
 
     const headers = fs.readFileSync(path.resolve(process.cwd(), 'public/_headers'), 'utf-8');
-    const redirects = fs.readFileSync(path.resolve(process.cwd(), 'public/_redirects'), 'utf-8');
     expect(headers).toContain('Cross-Origin-Opener-Policy: same-origin-allow-popups');
-    expect(redirects).toContain('/* /index.html 200');
+    expect(fs.existsSync(path.resolve(process.cwd(), 'public/_redirects'))).toBe(false);
   });
 });
 

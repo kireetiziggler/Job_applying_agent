@@ -70,20 +70,20 @@ chmod +x deployment/setup-cloud-scheduler.sh
 
 ---
 
-## Deploying to Cloudflare Pages via GitHub
+## Deploying to Cloudflare Workers / Pages via GitHub
 
-ApplyPilot AI is a full-stack app (React SPA + Node/Express API for Gemini AI and job connectors). When deploying the frontend on **Cloudflare Pages**:
+ApplyPilot AI is a full-stack app (React SPA + Node/Express API for Gemini AI and job connectors). When deploying the frontend on **Cloudflare Workers Static Assets** or **Cloudflare Pages**:
 
-1. **Build settings in Cloudflare Pages**:
+1. **Build settings in Cloudflare**:
    - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-   - Static files `public/_headers` (enabling `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Sign-In popups) and `public/_redirects` (SPA fallback) are copied into `dist/` automatically.
+   - **Build output / assets directory**: `dist`
+   - Static file `public/_headers` (enabling `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Sign-In popups) is copied into `dist/` automatically. Do **not** add a `/* /index.html 200` rule in `_redirects` (Cloudflare rejects it with error `100324`; Cloudflare Pages handles SPA fallback automatically, and Cloudflare Workers Static Assets supports `not_found_handling = "single-page-application"`).
 2. **Authorize your Cloudflare domain in Firebase (required for Google Sign-In)**:
    - Open Firebase Console → **Authentication → Settings → Authorized domains**.
-   - Click **Add domain** and add your Cloudflare Pages hostname (for example `your-project.pages.dev` and any custom domain).
+   - Click **Add domain** and add your Cloudflare hostname (for example `your-worker.workers.dev`, `your-project.pages.dev`, or your custom domain).
    - Without this, Firebase blocks Google Sign-In with `auth/unauthorized-domain`.
 3. **Connect the Node/Express AI backend (required for Resume Parsing, AI Match, and Job Discovery)**:
-   - Cloudflare Pages serves static files only and does not run `server.ts`.
-   - Deploy `server.ts` to Google Cloud Run (Step 4 above), then set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in Cloudflare Pages → **Settings → Environment variables** and redeploy.
-   - If using a custom domain on Cloudflare (not `*.pages.dev`), also set `ALLOWED_ORIGINS=https://your-custom-domain.com` on the Cloud Run backend service.
+   - Cloudflare static hosting does not run `server.ts`.
+   - Deploy `server.ts` to Google Cloud Run (Step 4 above), then set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in your Cloudflare build environment variables and redeploy.
+   - If using `*.workers.dev` or a custom domain, also set `ALLOWED_ORIGINS=https://your-cloudflare-domain` on the Cloud Run backend service.
 

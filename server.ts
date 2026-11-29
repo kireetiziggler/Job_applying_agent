@@ -69,7 +69,10 @@ function isOriginAllowed(origin: string): boolean {
     ) {
       return true;
     }
-    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.pages.dev')) {
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname.endsWith('.pages.dev') || parsed.hostname.endsWith('.workers.dev'))
+    ) {
       return true;
     }
   } catch {
