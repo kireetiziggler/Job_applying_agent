@@ -304,7 +304,9 @@ const DEFAULT_GREENHOUSE_BOARDS = ['stripe', 'databricks', 'rubrik', 'zscaler', 
 const greenhouseConnector: JobSourceConnector = {
   definition: JOB_SOURCE_CONNECTORS.find((c) => c.id === 'greenhouse_public')!,
   async discover(query) {
-    const configuredTokens = (process.env.GREENHOUSE_BOARD_TOKENS || '')
+    const configuredTokens = (
+      (typeof process !== 'undefined' && process.env ? process.env.GREENHOUSE_BOARD_TOKENS : '') || ''
+    )
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
@@ -406,7 +408,9 @@ const DEFAULT_LEVER_SLUGS = ['paytm', 'cred', 'fampay', 'hevo'];
 const leverConnector: JobSourceConnector = {
   definition: JOB_SOURCE_CONNECTORS.find((c) => c.id === 'lever_public')!,
   async discover(query) {
-    const configuredSlugs = (process.env.LEVER_COMPANY_SLUGS || '')
+    const configuredSlugs = (
+      (typeof process !== 'undefined' && process.env ? process.env.LEVER_COMPANY_SLUGS : '') || ''
+    )
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);

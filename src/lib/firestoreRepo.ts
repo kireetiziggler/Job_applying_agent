@@ -160,17 +160,17 @@ export async function ensureUserInitialized(params: {
         updatedAt: serverTimestamp(),
       });
 
-      // Seed the 20 standard Indian job application questions in a single batch
+      // Seed standard Indian job application questions (including pre-approved default "No" disclosures)
       const batch = writeBatch(db);
       for (const item of DEFAULT_FAQ_QUESTIONS) {
         const qRef = doc(db, 'users', params.uid, 'questionBank', item.id);
         batch.set(qRef, {
           uid: params.uid,
           question: item.question,
-          answer: '',
+          answer: item.defaultAnswer || '',
           category: item.category,
           contextTag: item.contextTag,
-          status: 'needs_user_input',
+          status: item.defaultStatus || 'needs_user_input',
           aiGenerated: false,
           isDefault: true,
           usageCount: 0,
@@ -189,6 +189,40 @@ export async function ensureUserInitialized(params: {
         onboardingStep: 1,
         themePreference: 'light',
       };
+    }
+
+    // Backfill newly introduced pre-answered default disclosure questions for existing accounts
+    const autoDefaultFaqs = DEFAULT_FAQ_QUESTIONS.filter((item) => Boolean(item.defaultAnswer));
+    if (autoDefaultFaqs.length > 0) {
+      try {
+        const existingQSnap = await getDocs(
+          query(collection(db, 'users', params.uid, 'questionBank'), where('uid', '==', params.uid))
+        );
+        const existingIds = new Set(existingQSnap.docs.map((d) => d.id));
+        const missingDefaults = autoDefaultFaqs.filter((item) => !existingIds.has(item.id));
+        if (missingDefaults.length > 0) {
+          const backfillBatch = writeBatch(db);
+          for (const item of missingDefaults) {
+            const qRef = doc(db, 'users', params.uid, 'questionBank', item.id);
+            backfillBatch.set(qRef, {
+              uid: params.uid,
+              question: item.question,
+              answer: item.defaultAnswer || 'No',
+              category: item.category,
+              contextTag: item.contextTag,
+              status: item.defaultStatus || 'approved',
+              aiGenerated: false,
+              isDefault: true,
+              usageCount: 0,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await backfillBatch.commit();
+        }
+      } catch {
+        // Non-fatal: do not block workspace login if backfill fails transiently
+      }
     }
 
     return snap.data() as UserAccount;

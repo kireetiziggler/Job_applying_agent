@@ -448,5 +448,140 @@ describe('ApplyPilot AI — Compliance, STOP APPLYING & Idempotency Tests', () =
     expect(headers).toContain('Cross-Origin-Opener-Policy: same-origin-allow-popups');
     expect(fs.existsSync(path.resolve(process.cwd(), 'public/_redirects'))).toBe(false);
   });
+
+  it('Automatically selects "No" for relatives in company, parents in government, and disability disclosures while respecting user overrides', async () => {
+    const {
+      matchAutoNoDisclosureQuestion,
+      applyAutoNoDisclosureDefaultsToPackage,
+    } = await import('../shared/defaultDisclosures.ts');
+    const { DEFAULT_FAQ_QUESTIONS } = await import('../shared/constants.ts');
+    const { suggestQuestionAnswerWithGemini } = await import('../services/geminiService.ts');
+
+    // Default FAQ bank includes all three pre-approved as "No"
+    const faq21 = DEFAULT_FAQ_QUESTIONS.find((q) => q.id === 'faq-21');
+    const faq22 = DEFAULT_FAQ_QUESTIONS.find((q) => q.id === 'faq-22');
+    const faq23 = DEFAULT_FAQ_QUESTIONS.find((q) => q.id === 'faq-23');
+    expect(faq21?.defaultAnswer).toBe('No');
+    expect(faq21?.defaultStatus).toBe('approved');
+    expect(faq22?.defaultAnswer).toBe('No');
+    expect(faq22?.defaultStatus).toBe('approved');
+    expect(faq23?.defaultAnswer).toBe('No');
+    expect(faq23?.defaultStatus).toBe('approved');
+
+    // Phrasing variations match cleanly
+    expect(matchAutoNoDisclosureQuestion('Are any of your relatives currently working in our company?')?.ruleId).toBe(
+      'relatives_in_company'
+    );
+    expect(matchAutoNoDisclosureQuestion('Do you have parents working in government or PSU?')?.ruleId).toBe(
+      'parents_in_government'
+    );
+    expect(matchAutoNoDisclosureQuestion('Do you have any disability (PwD)?')?.ruleId).toBe('disability_status');
+
+    // Unrelated technical questions must NOT false-match
+    expect(matchAutoNoDisclosureQuestion('Have you worked with disabling flaky Selenium tests?')).toBeNull();
+    expect(matchAutoNoDisclosureQuestion('What is your expected CTC?')).toBeNull();
+
+    // Suggest with AI returns deterministic "No" without needing external API call
+    const suggested = await suggestQuestionAnswerWithGemini({
+      question: 'Are any relatives employed at this company?',
+      profile: {},
+    });
+    expect(suggested.answer).toBe('No');
+    expect(suggested.needsUserInput).toBe(false);
+
+    // Application package post-processing auto-fills "No" and removes from missingFields
+    const resolved = applyAutoNoDisclosureDefaultsToPackage(
+      [
+        { question: 'Are any of your parents working in the government?', answer: '', status: 'needs_user_input' },
+        { question: 'Do you have any disability?', answer: '', status: 'needs_user_input' },
+        { question: 'Do you have competing offers?', answer: '', status: 'needs_user_input' },
+      ],
+      ['Do you have relatives working in this company?', 'Competing offer details'],
+      []
+    );
+    expect(resolved.screeningAnswers.find((a) => a.question.includes('government'))).toMatchObject({
+      answer: 'No',
+      status: 'verified',
+    });
+    expect(resolved.screeningAnswers.find((a) => a.question.includes('disability'))).toMatchObject({
+      answer: 'No',
+      status: 'verified',
+    });
+    expect(resolved.screeningAnswers.find((a) => a.question.includes('relatives'))).toMatchObject({
+      answer: 'No',
+      status: 'verified',
+    });
+    expect(resolved.missingFields).toEqual(['Competing offer details']);
+
+    // Respects explicit user override in approved Question Bank
+    const overridden = applyAutoNoDisclosureDefaultsToPackage(
+      [{ question: 'Do you have any relatives working in this company?', answer: '', status: 'needs_user_input' }],
+      [],
+      [{ id: 'faq-21', question: 'Do you have any relatives working in this company?', answer: 'Yes - cousin in QA', status: 'approved' }]
+    );
+    expect(overridden.screeningAnswers[0].answer).toBe('Yes - cousin in QA');
+    expect(overridden.screeningAnswers[0].status).toBe('verified');
+  });
+
+  it('Routes /api/* through Cloudflare Worker (wrangler.jsonc + cloudflare/worker.ts) without HTTP 405 static-host errors', async () => {
+    const wranglerRaw = fs.readFileSync(path.resolve(process.cwd(), 'wrangler.jsonc'), 'utf-8');
+    const wrangler = JSON.parse(wranglerRaw) as {
+      name: string;
+      main: string;
+      compatibility_flags: string[];
+      assets: { directory: string; binding: string; not_found_handling: string; run_worker_first: string[] };
+    };
+    expect(wrangler.name).toBe('job-applying-agent');
+    expect(wrangler.main).toBe('cloudflare/worker.ts');
+    expect(wrangler.compatibility_flags).toContain('nodejs_compat');
+    expect(wrangler.assets.directory).toBe('./dist');
+    expect(wrangler.assets.not_found_handling).toBe('single-page-application');
+    expect(wrangler.assets.run_worker_first).toContain('/api/*');
+
+    const { default: cfWorker } = await import('../cloudflare/worker.ts');
+
+    // GET /api/health returns JSON 200
+    const healthResp = await cfWorker.fetch(new Request('https://job-applying-agent.workers.dev/api/health'), {});
+    expect(healthResp.status).toBe(200);
+    const healthBody = (await healthResp.json()) as { ok: boolean; runtime: string };
+    expect(healthBody.ok).toBe(true);
+    expect(healthBody.runtime).toBe('cloudflare-workers');
+
+    // POST /api/resume/parse & /api/questions/suggest return JSON 401 (never static HTTP 405) when unauthenticated
+    const parseResp = await cfWorker.fetch(
+      new Request('https://job-applying-agent.workers.dev/api/resume/parse', { method: 'POST' }),
+      {}
+    );
+    expect(parseResp.status).toBe(401);
+    expect(parseResp.headers.get('content-type')).toContain('application/json');
+
+    const suggestResp = await cfWorker.fetch(
+      new Request('https://job-applying-agent.workers.dev/api/questions/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: 'Do you have any disability?' }),
+      }),
+      {}
+    );
+    expect(suggestResp.status).toBe(401);
+    expect(suggestResp.headers.get('content-type')).toContain('application/json');
+
+    // Non-API paths delegate cleanly to ASSETS binding
+    let assetFetchedUrl = '';
+    const spaResp = await cfWorker.fetch(
+      new Request('https://job-applying-agent.workers.dev/question-bank'),
+      {
+        ASSETS: {
+          fetch: async (req: Request) => {
+            assetFetchedUrl = req.url;
+            return new Response('<html>SPA</html>', { headers: { 'Content-Type': 'text/html' } });
+          },
+        },
+      }
+    );
+    expect(spaResp.status).toBe(200);
+    expect(assetFetchedUrl).toContain('/question-bank');
+  });
 });
+
 

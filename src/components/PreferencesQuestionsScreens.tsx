@@ -9,6 +9,7 @@ import {
   updateQuestionBankItem,
 } from '../lib/firestoreRepo.ts';
 import { DEFAULT_INDIAN_LOCATIONS, QUESTION_CATEGORIES } from '../../shared/constants.ts';
+import { matchAutoNoDisclosureQuestion } from '../../shared/defaultDisclosures.ts';
 import type { JobPreferences } from '../../shared/types.ts';
 
 function splitCsv(text: string): string[] {
@@ -364,18 +365,27 @@ export function QuestionBankScreen() {
     if (!firebaseUser || !newQuestion.trim()) return;
     setAdding(true);
     try {
-      const hasAnswer = newAnswer.trim().length > 0;
+      const trimmedQuestion = newQuestion.trim();
+      const trimmedAnswer = newAnswer.trim();
+      const autoNoMatch = !trimmedAnswer ? matchAutoNoDisclosureQuestion(trimmedQuestion) : null;
+      const resolvedAnswer = trimmedAnswer || autoNoMatch?.defaultAnswer || '';
+      const hasAnswer = resolvedAnswer.length > 0;
       await addQuestionBankItem(firebaseUser.uid, {
-        question: newQuestion.trim(),
-        answer: newAnswer.trim(),
-        category: newCategory,
-        contextTag: newContext.trim() || 'General',
+        question: trimmedQuestion,
+        answer: resolvedAnswer,
+        category: autoNoMatch && newCategory === 'Custom' ? 'Disclosures & Declarations' : newCategory,
+        contextTag: newContext.trim() || autoNoMatch?.label || 'General',
         status: hasAnswer ? 'approved' : 'needs_user_input',
         aiGenerated: false,
       });
       setNewQuestion('');
       setNewAnswer('');
-      notify('success', 'Custom question saved to your Question Bank.');
+      notify(
+        'success',
+        autoNoMatch
+          ? `Saved with automatic "No" answer (${autoNoMatch.label}). You can edit it anytime.`
+          : 'Custom question saved to your Question Bank.'
+      );
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Failed to add question.');
     } finally {
@@ -443,7 +453,7 @@ export function QuestionBankScreen() {
         <div>
           <h1 className="font-display text-2xl font-bold">Question Bank</h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Approved, truthful answers reused across job applications. Unknown screening questions are always marked Needs User Input.
+            Approved, truthful answers reused across job applications. Relatives in company, parents in government, and disability disclosures default automatically to &ldquo;No&rdquo; (editable below); other unknown questions remain marked Needs User Input.
           </p>
         </div>
         <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">

@@ -70,20 +70,22 @@ chmod +x deployment/setup-cloud-scheduler.sh
 
 ---
 
-## Deploying to Cloudflare Workers / Pages via GitHub
+## Deploying to Cloudflare Workers via GitHub
 
-ApplyPilot AI is a full-stack app (React SPA + Node/Express API for Gemini AI and job connectors). When deploying the frontend on **Cloudflare Workers Static Assets** or **Cloudflare Pages**:
+ApplyPilot AI includes a built-in Cloudflare Worker backend (`wrangler.jsonc` + `cloudflare/worker.ts`) that serves all `/api/*` routes (Resume Parsing, Question Bank AI Suggestions, Job Discovery, AI Job Matching, Application Preparation, and STOP APPLYING) alongside the static React frontend in `./dist` — **no separate Cloud Run server is required for basic Cloudflare deployment**.
 
-1. **Build settings in Cloudflare**:
+1. **Build settings in Cloudflare Workers**:
    - **Build command**: `npm run build`
-   - **Build output / assets directory**: `dist`
-   - Static file `public/_headers` (enabling `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Sign-In popups) is copied into `dist/` automatically. Do **not** add a `/* /index.html 200` rule in `_redirects` (Cloudflare rejects it with error `100324`; Cloudflare Pages handles SPA fallback automatically, and Cloudflare Workers Static Assets supports `not_found_handling = "single-page-application"`).
-2. **Authorize your Cloudflare domain in Firebase (required for Google Sign-In)**:
+   - **Deploy command**: `npx wrangler deploy` (uses `wrangler.jsonc` automatically with `"run_worker_first": ["/api/*"]` and `not_found_handling: "single-page-application"`).
+   - Static file `public/_headers` (enabling `Cross-Origin-Opener-Policy: same-origin-allow-popups` for Google Sign-In popups) is copied into `dist/` automatically.
+2. **Add your Gemini API Key secret in Cloudflare (required for Resume Extraction & AI Suggestions)**:
+   - Open Cloudflare Dashboard → **Workers & Pages → `job-applying-agent` → Settings → Variables and Secrets**.
+   - Click **Add** → Type: **Secret** → Variable name: `GEMINI_API_KEY` → paste your Gemini API key → **Deploy**.
+3. **Authorize your Cloudflare domain in Firebase (required for Google Sign-In)**:
    - Open Firebase Console → **Authentication → Settings → Authorized domains**.
-   - Click **Add domain** and add your Cloudflare hostname (for example `your-worker.workers.dev`, `your-project.pages.dev`, or your custom domain).
+   - Click **Add domain** and add your Cloudflare hostname (for example `job-applying-agent.<your-subdomain>.workers.dev` or your custom domain).
    - Without this, Firebase blocks Google Sign-In with `auth/unauthorized-domain`.
-3. **Connect the Node/Express AI backend (required for Resume Parsing, AI Match, and Job Discovery)**:
-   - Cloudflare static hosting does not run `server.ts`.
-   - Deploy `server.ts` to Google Cloud Run (Step 4 above), then set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in your Cloudflare build environment variables and redeploy.
-   - If using `*.workers.dev` or a custom domain, also set `ALLOWED_ORIGINS=https://your-cloudflare-domain` on the Cloud Run backend service.
+4. **Optional separate Cloud Run backend**:
+   - If you prefer running `server.ts` + Cloud Run Jobs for continuous unattended background scheduling, deploy Step 4–5 above and optionally set `VITE_API_BASE_URL=https://your-cloud-run-url.run.app` in Cloudflare build variables.
+
 

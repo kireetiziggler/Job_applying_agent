@@ -29,6 +29,7 @@ export const QUESTION_CATEGORIES = [
   'Compensation & Notice',
   'Technical & Automation',
   'Work Preferences & Eligibility',
+  'Disclosures & Declarations',
   'Custom',
 ] as const;
 
@@ -37,6 +38,8 @@ export const DEFAULT_FAQ_QUESTIONS: Array<{
   question: string;
   category: string;
   contextTag: string;
+  defaultAnswer?: string;
+  defaultStatus?: 'approved' | 'needs_user_input';
 }> = [
   { id: 'faq-01', question: 'Tell me about yourself.', category: 'Introduction & Motivation', contextTag: 'General' },
   { id: 'faq-02', question: 'Why are you looking for a job change?', category: 'Introduction & Motivation', contextTag: 'General' },
@@ -58,6 +61,30 @@ export const DEFAULT_FAQ_QUESTIONS: Array<{
   { id: 'faq-18', question: 'Are you comfortable working from the office?', category: 'Work Preferences & Eligibility', contextTag: 'Work Mode' },
   { id: 'faq-19', question: 'Are you legally authorised to work in India?', category: 'Work Preferences & Eligibility', contextTag: 'Eligibility' },
   { id: 'faq-20', question: 'Do you have any other offers?', category: 'Compensation & Notice', contextTag: 'Negotiation' },
+  {
+    id: 'faq-21',
+    question: 'Do you have any relatives or family members currently working in this company?',
+    category: 'Disclosures & Declarations',
+    contextTag: 'Conflict of Interest',
+    defaultAnswer: 'No',
+    defaultStatus: 'approved',
+  },
+  {
+    id: 'faq-22',
+    question: 'Are your parents or any immediate family members working in the government?',
+    category: 'Disclosures & Declarations',
+    contextTag: 'Government Disclosure',
+    defaultAnswer: 'No',
+    defaultStatus: 'approved',
+  },
+  {
+    id: 'faq-23',
+    question: 'Do you have any disability?',
+    category: 'Disclosures & Declarations',
+    contextTag: 'Equal Opportunity',
+    defaultAnswer: 'No',
+    defaultStatus: 'approved',
+  },
 ];
 
 export const JOB_SOURCE_CONNECTORS: JobConnectorDefinition[] = [

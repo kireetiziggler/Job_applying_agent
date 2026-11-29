@@ -38,7 +38,7 @@ export async function parseJsonApiResponse<T>(
     if (contentType.includes('text/html') || resp.status === 404 || resp.status === 405) {
       throw new Error(
         `Backend API route (${path}) is unavailable on this host (received ${contentType || `HTTP ${resp.status}`} instead of JSON). ` +
-          'Cloudflare Pages serves static frontend files only — deploy the Node/Express backend to Cloud Run and set VITE_API_BASE_URL in Cloudflare Pages environment variables.'
+          'Ensure the Cloudflare Worker (wrangler.jsonc) is deployed with GEMINI_API_KEY configured, or set VITE_API_BASE_URL to your Express/Cloud Run backend.'
       );
     }
     if (!resp.ok) {
