@@ -26,7 +26,7 @@ function extractFirebaseAuthCode(error: unknown): string {
 export function formatFirebaseAuthError(
   error: unknown,
   hostname?: string,
-  projectId = 'double-bedrock-zbpf3'
+  projectId = 'gen-lang-client-0223909419'
 ): AuthErrorDiagnosis {
   const code = extractFirebaseAuthCode(error);
   const currentHostname =

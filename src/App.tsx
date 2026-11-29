@@ -169,6 +169,9 @@ function WorkspaceShell() {
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             Your Google session succeeded, but Firestore initialization returned an error. Check your internet connection and retry.
           </p>
+          <p className="text-[11px] font-mono text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3 py-2 break-words">
+            {initError.length > 260 ? `${initError.slice(0, 260)}…` : initError}
+          </p>
           <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
